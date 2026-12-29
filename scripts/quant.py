@@ -445,10 +445,11 @@ def scan():
     marks=obs['marks']
     new_mark=any(existing.get(k)!=v for k,v in marks.items())
     obs['sessions']=sorted(wide or prices or {})[-125:]
-    if marks:
+    # Preserve the calendar on rechecks even when there are no new price ticks.
+    if marks or existing:
         save(OUT/'marks.json',obs)
     from quant_evidence import evidence
-    supplement=evidence(source,result,STORE,{**existing,**marks},obs['sessions'],previous)
+    day_evidence=evidence(source,result,STORE,{**existing,**marks},obs['sessions'],previous)
     # An optional enrichment must not hold up a first close or the trading gate.
     if previous or clock.hour>=17:
         from quant_documents import supplement
@@ -458,9 +459,12 @@ def scan():
             print('公告正文增量待补',type(exc).__name__)
             if previous and previous.get('documents'):
                 result['documents']=previous['documents']
+    result['updates']=dict(study=1,marks=len({**existing,**marks}),
+                           reviews=sorted((p.stem for p in Path('data/reviews').glob('????-??-??.json')
+                                           if p.stem<=day),reverse=True)[:5])
     result['rulesDigest']=hashlib.sha256(Path('data/quant/strategy.js').read_bytes()).hexdigest()
     result['updated']=now().isoformat(timespec='seconds')
-    save(OUT/'evidence.json',supplement)
+    save(OUT/'evidence.json',day_evidence)
     if previous and len(result['checked'])<len(previous['checked']):
         raise ValueError('同日核验范围缩小，保留原快照')
     if previous and not refresh and not new_mark and not changed(previous,result):

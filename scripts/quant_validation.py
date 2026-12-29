@@ -99,6 +99,7 @@ def record(s,stamp,root,calendar):
     marks={}
     hs={}
     dates=[]
+    cohorts={}
     counts=Counter()
     planned=Counter()
     for i,d in enumerate(calendar):
@@ -109,6 +110,7 @@ def record(s,stamp,root,calendar):
         if data.get('model')!=digest or data['date']!=d:
             continue
         dates.append(d)
+        cohorts[d]=data
         for signal in data['signals']:
             counts[signal['id']]+=1
             if signal['ready']:
@@ -141,6 +143,15 @@ def record(s,stamp,root,calendar):
                 counts=dict(counts),planned=dict(planned),rows=[
                     dict(id=k,kind=kind,period=n,**summarize(groups[k,kind,n],n,calendar))
                     for k in engine['ids'] for kind in ('signal','entry') for n in PERIODS])
+    if dates and engine['version']=='4.1.0':
+        from quant_book import simulate,VARIANTS
+        sim_days=[d for d in calendar if d>=dates[0]]
+        for d in sim_days[1:]:
+            if d not in marks:
+                marks[d]=load_marks(root/'prices'/(d+'.json'),d)
+        report['simulations']=[simulate(sim_days,marks,cohorts,n,variant)
+                               for n in PERIODS for variant in VARIANTS]
+        report['lastFrozenAt']=cohorts[dates[-1]]['asOf']
     current=root/'validation.json'
     if current.exists():
         old=json.loads(current.read_text())
