@@ -317,7 +317,7 @@ def check_partial(obj):
 
 
 def changed(previous,result):
-    for key in ('stats','partial','rechecked','breadth','roster','announcements','riskChecked','riskBlocked','forecastCount'):
+    for key in ('stats','partial','rechecked','breadth','roster','announcements','riskChecked','riskBlocked','forecastCount','watch'):
         if previous.get(key)!=result.get(key):
             return True
     for key in ('nonpositive','checked'):
@@ -380,7 +380,10 @@ def scan():
     # Recheck once after 16:31, even if an intermediate retry was delayed.
     refresh=bool(previous and (day<clock.date().isoformat() or clock.strftime('%H:%M')>='16:31')
                  and not previous.get('rechecked'))
+    # Allow the existing evening jobs to see filings released after the close.
     if (previous and not refresh and not previous['unknown'] and scheduled and previous.get('riskChecked')
+            and previous.get('watch',{}).get('early',{}).get('complete')
+            and previous['updated'][11:13]==clock.strftime('%H')
             and previous.get('forecastCount',0)>0
             and previous.get('breadth',{}).get('up') is not None
             and all(r.get('industry') and 'base' in r.get('research',{}) and r.get('finance') and (r['research'].get('sample',0)<=60 or 'excess60' in r['research'])
@@ -415,7 +418,7 @@ def scan():
     enrich(source,result,metadata,prices)
     enrich_lab(source,result,metadata,prices,wide)
     from quant_news import add_news
-    add_news(source,result,now(),previous)
+    add_news(source,result,now(),metadata,extended=True)
     result['rechecked']=bool(refresh or (previous or {}).get('rechecked'))
     check_partial(result)
     try:

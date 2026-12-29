@@ -12,6 +12,35 @@ from test_quant_v4 import Strategies  # include the shared engine tests in the e
 
 
 class ResearchTest(unittest.TestCase):
+    def test_watch_new_disclosures(self):
+        from unittest.mock import Mock
+        from quant_news import add_news
+        day='2026-12-29'
+        clock=datetime(2026,12,29,19,tzinfo=CN)
+        def notice(i,title,hour='16',dt=day):
+            return dict(title=title,art_code=f'AN20261229{i:08d}',
+                notice_date=dt,display_time=day+' '+hour+':05:00',codes=[
+                    dict(stock_code=k) for k in ('600001','000002','300001')])
+        def batch(*items):
+            return dict(data=dict(total_hits=len(items),list=list(items)))
+        source=Mock()
+        future='2026-12-30'
+        company=dict(code='600001')
+        s=dict(date=day,rows=[company])
+        source.fetch.side_effect=[
+            batch(notice(1,'向特定对象发行A股股票的预案'),notice(2,'股东拟减持股份')),
+            batch(notice(3,'司法冻结','18',future),notice(4,'预亏','20',future))]
+        add_news(source,s,clock,extended=True)
+        self.assertEqual([x['title'] for x in company['news']],['股东拟减持股份'])
+        self.assertEqual([x['title'] for x in s['watch']['items']],['司法冻结','股东拟减持股份','向特定对象发行A股股票的预案'])
+        self.assertEqual(s['riskCodes'],[])
+        self.assertTrue(s['watch']['early']['complete'])
+        again=dict(date=day,rows=[dict(code='600001')])
+        source.fetch.side_effect=[batch(notice(2,'股东拟减持股份')),batch()]
+        add_news(source,again,clock,s,extended=True)
+        self.assertEqual(again['watch']['items'],s['watch']['items'])
+        self.assertTrue(again['watch']['early']['complete'])
+
     def test_permutation(self):
         self.assertAlmostEqual(corr([1,2,2,4],[4,3,3,1]),-1)
         self.assertIsNone(corr([1,1],[1,2]))
