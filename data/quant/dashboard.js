@@ -39,13 +39,13 @@ async function load(wanted){
     if(seq!==token)return;
     if(data.schema!==1||data.date!==day||!data.rows?.length||!!data.partial!==(day===preview))throw Error('日期与快照暂时不一致，请刷新重试');
     snap=data;result=Q.run(data);historyMode=day!==all[0];
-    book=I.makeBook(snap,Q.visible);drivers=I.collectDrivers(snap,boards);reports=new Map();
+    book=I.makeBook(snap,Q.visible);drivers=I.collectDrivers(snap,boards);reports=new Map();inputHealth={stamp:stamp?.date,board:latest?.date};indexEvents();
     // A dated close stays usable through next morning. After 15:00 China time,
     // present older closes as archives without making a holiday assumption.
     delayed=!historyMode&&(latest?.date>day||!stamp||stamp.date!==day||stamp.updated!==snap.updated||
       !!stamp.partial!==!!snap.partial||new Date(Date.now()-7*3600000).toISOString().slice(0,10)>day);
-    if(delayed){
-      result.gates.unshift('存档回看，须确认交易日与快照时间');
+    if(delayed||historyMode){
+      if(delayed)result.gates.unshift('存档回看，须确认交易日与快照时间');
       for(const pool of Object.values(result.pools))for(const v of pool)v.ready=false;
     }
     if(delayed)msg('最近收盘快照已超过次日下午三点或版本未同步，当前仅供回看。');
@@ -65,7 +65,7 @@ function overview(){
     (m.order.length?'优先观察 '+m.order.slice(0,2).map(label).join('、'):'等待市场与数据确认')+'</p></div><div class="metrics">'+metric('上涨家数占比',b.green)+metric('站上 20 日线',b.above20)+metric('站上 60 日线',b.above60)+
     '</div><div class="action"><small>筛选结论</small><strong>'+state+'</strong><p>已核验 '+snap.checked.length+' 只 · 待核验 '+snap.unknown.length+' 只</p></div>';
   const reason=[...gates];
-  if(historyMode)reason.unshift('按当日快照重算，非当日真实发布记录');
+  if(historyMode)reason.unshift('按当日快照重算，历史回看不发布候选');
   if(!reason.length&&!ready)reason.push('暂无同时满足风险、市场与收益风险比要求的标的');
   $('safety').textContent=reason.join('　·　')+(reason.length?'。':'')+'下方线索仅供研究，条件候选仍需次日核实。';
 }
@@ -126,7 +126,11 @@ function drawer(title,html){
 const provider=r=>r.provider==='sina'?'新浪财经':r.provider==='tencent'?'腾讯财经':'未记录';
 const pair=(label,value)=>'<div class="pair">'+esc(label)+'<span>'+esc(value)+'</span></div>';
 function reportFor(r){
-  if(!reports.has(r.code))reports.set(r.code,I.explain(r,snap,drivers));
+  if(!reports.has(r.code)){
+    const report=I.explain(r,snap,drivers),recent=catalysts.get(r.code)?.[0];
+    if(!report.match&&recent)report.brief=recent.time.slice(5,10)+' · '+recent.tag+' · '+recent.title;
+    reports.set(r.code,report);
+  }
   return reports.get(r.code);
 }
 function reviewedDays(){
@@ -135,7 +139,7 @@ function reviewedDays(){
 function coverage(){
   let info=snap.watch?'按公开时间筛选近 7 个自然日，已核对 '+reviewedDays()+' 天的公告日列表。':'旧快照仅保留部分公告。';
   if(!snap.announcements?.complete||snap.watch&&!snap.watch.early?.complete)info+='公告列表未读全。';
-  return info+'未命中仍可能有遗漏。';
+  return info+documentCount()+'未命中仍可能有遗漏。';
 }
 function noticeBanner(){
   const t=I.stats(book.items);
@@ -155,14 +159,14 @@ function noticeChip(code){
     (top.level===2?'! ':'')+(main.category==='股东减持'&&main.level===0?main.stage:main.category+(top.level===0?'进展':''))+(items.length>1?' +'+(items.length-1):'')+'</span></small>';
 }
 function noticeUrl(a){return 'https://data.eastmoney.com/notices/detail/'+a.code+'/'+a.ref+'.html';}
-function hints(a){return a.topics.map(t=>t.note).join(' ');}
+function hints(a){return a.topics.map(t=>t.note).concat((facts(a)?.fields||[]).map(x=>x.join(' '))).join(' ');}
 function noticeCard(a,company=false){
   const r=book.byCode.get(a.code);
   const notice=a.notice&&a.notice!==a.time.slice(0,10)?' · 公告日 '+esc(a.notice):'';
   return '<article class="filing">'+(company?'<div class="issuer"><strong>'+esc(r.name)+'　'+esc(a.code)+'</strong><small>'+snap.date+' 收盘 '+n(r.price)+' 元</small></div>':'')+
     '<small>'+esc(a.time)+' 披露'+notice+'</small>'+(a.shared?' <span class="flag">关联 '+a.shared+' 只股票</span>':'')+
     '<a href="'+esc(noticeUrl(a))+'" target="_blank" rel="noopener noreferrer">'+esc(a.title)+' ↗</a>'+
-    a.topics.map(t=>'<div><span class="flag level'+t.level+'">'+I.labels[t.level]+'</span> <b>'+esc(t.category+' · '+t.stage)+'</b></div><p>'+esc(t.note)+'</p>').join('')+'</article>';
+    documentFacts(a)+a.topics.map(t=>'<div><span class="flag level'+t.level+'">'+I.labels[t.level]+'</span> <b>'+esc(t.category+' · '+t.stage)+'</b></div><p>'+esc(t.note)+'</p>').join('')+'</article>';
 }
 function insightSection(r){
   const d=reportFor(r),items=book.byStock.get(r.code)||[];
@@ -173,7 +177,7 @@ function insightSection(r){
     '<div class="note">'+(d.themes.length?'<b>当日同类股表现</b><p>'+d.themes.map(esc).join('<br>')+'</p>':'')+
     (d.measures.length?'<b>量价线索</b><p>'+d.measures.map(esc).join('<br>')+'</p>':'')+
     '<small>同类股按基础样本统计，已排除本股。市场归因和板块联动均不能证明个股涨跌原因。</small></div>'+
-    '<h3>公告异动与风险提示　'+items.length+' 份</h3><small>'+esc(coverage())+'</small>'+
+    companyEvents(r)+'<h3>公告异动与风险提示　'+items.length+' 份</h3><small>'+esc(coverage())+'</small>'+
     (items.length?items.map(a=>noticeCard(a)).join(''):'<p>所收录的标题未命中提示规则，请核对最新公告。</p>');
 }
 function openNotices(){
@@ -186,7 +190,7 @@ function openNotices(){
     '<select id="topic" aria-label="公告类型"><option value="">全部类型 · '+t.companies+' 家</option>'+categories+'</select>'+
     '<select id="progress" aria-label="公告进展"></select>'+
     '<select id="rank" aria-label="提示级别"><option value="">全部提示级别</option>'+options([...I.labels].reverse())+'</select>'+
-    '<select id="range" aria-label="股票范围"><option value="">全部基础样本</option><option value="strategy">当前池 · '+label(choice)+'</option><option value="ready">全部条件候选</option></select>'+
+    '<select id="range" aria-label="股票范围"><option value="">全部基础样本</option><option value="strategy">当前池 · '+label(choice)+'</option><option value="ready">全部条件候选</option><option value="facts">已提取正文字段</option></select>'+
     '<input type="search" placeholder="输入股票名、代码或公告关键词" aria-label="查找公告" id="findNotice"></div>'+
     '<div class="pair"><b id="hitCount" role="status"></b><button id="exportHits" class="lite">导出明细 ↓</button></div><div id="filings"></div>');
   const pool=new Set(result.pools[choice].map(v=>v.r.code));
@@ -202,7 +206,7 @@ function openNotices(){
     const cat=$('topic').value,stage=$('progress').value,rank=$('rank').value,range=$('range').value;
     const q=$('findNotice').value.trim().toLowerCase();
     hits=all.filter(a=>{
-      if(range==='strategy'&&!pool.has(a.code)||range==='ready'&&!ready.has(a.code))return false;
+      if(range==='facts'&&!facts(a)?.fields.length||range==='strategy'&&!pool.has(a.code)||range==='ready'&&!ready.has(a.code))return false;
       if(q&&![a.code,book.byCode.get(a.code).name,a.title,a.summary].join(' ').toLowerCase().includes(q))return false;
       return a.topics.some(t=>(!cat||t.category===cat)&&(!stage||t.stage===stage)&&(!rank||I.labels[t.level]===rank));
     });
@@ -250,7 +254,7 @@ function sources(){
 function detail(v){
   const {r,plan:z}=v,x=r.research,f=r.finance||{},e=r.forecast||{};
   const row=pair;
-  const shown=new Set((book.byStock.get(r.code)||[]).map(a=>a.ref));
+  const shown=new Set([...(book.byStock.get(r.code)||[]),...(catalysts.get(r.code)||[])].map(a=>a.ref));
   const news=[...(r.priorNews||[]),...(r.news||[])].filter(a=>Q.visible(a,snap.date,snap.updated)&&!shown.has(a.ref));
   drawer(r.name+'　'+r.code,'<div class="pair"><b>'+snap.date+' 收盘　'+n(r.price)+' 元</b><span class="'+tone(r.pct)+'">'+pct(r.pct)+'</span></div>'+
     '<p>'+esc([r.industry,...(r.themes||[]).slice(0,5)].filter(Boolean).join(' · '))+'</p>'+spark(r.closes,true)+
@@ -259,17 +263,20 @@ function detail(v){
     '<h3>'+label(v.id)+'　<span class="flag">'+stage(v)+'</span></h3><p>'+esc(v.why.join(' · '))+'</p>'+
     '<div class="note">'+esc(reasons(v).join(' · ')||'需在下一交易日开盘核实价格、可交易状态和新增公告。')+'</div>'+
     '<h3>交易条件试算</h3>'+row('参考触发价 / 最高允许价',n(z.trigger)+' / '+n(z.cap))+row('支撑位 / 止损参考',n(z.support)+' / '+n(z.stop))+row('最近压力 / 触发价 R',n(z.target)+' / '+n(z.r))+
+    row('压力来源 / 计费后初始风险',(z.ceiling||'—')+' / '+pct(z.risk))+
     '<label class="pair">假设开盘价（元）<input id="entry" inputmode="decimal" type="number" min="0.01" step="0.01" value="'+n(z.trigger)+'"></label><p id="calc" class="note"></p>'+
     '<small>触发价取收盘价上方一档。R 已扣假设成本 0.20%。以最近压力测算上行空间，不保证达到。隔夜跳空、涨跌停或停牌可能使止损无法成交。</small>'+
+    '<label class="pair">假设本金（元）<input id="capital" type="number" min="1" max="1000000000" step="1" value="100000"></label><p class="note" id="sizing"></p><small>假设空仓，单笔风险预算 0.5%、单股上限 20%，每边费用和滑点合计 0.15%。仅作成本试算，未计行业及其他持仓限制，实际损失可能更大。</small>'+
     '<h3>行业与市场</h3>'+row('对照行业 / 参与同业', (f.group||'—')+' / '+(x.sectorN??'—'))+row('20 日超额 · 对沪深 300 / 同业',pp(x.excess20)+' / '+pp(x.peer20))+row('行业 5 日 / 20 日超额',pp(x.sectorRS5)+' / '+pp(x.sectorRS20))+row('行业上涨占比 / 成交额比',pct(x.sectorBreadth)+' / '+n(x.sectorFlow,2,' 倍'))+row('20 日线 / 60 日线',n(x.ma20)+' / '+n(x.ma60))+row('当日量比 / 14 日平均真实波幅',n(r.mult)+' / '+n(x.atr14))+
     '<h3>财报与预期</h3>'+row('报告期 / 公告日',r.period+' / '+r.notice)+row('近四季归母净利 / 经营现金流（亿）',n(f.profit)+' / '+n(f.cash))+row('当季净利同比增量（亿） / 净利率变化',n(f.profitYoY)+' / '+pp(f.marginDelta))+row('财务风险',f.risk||'待核验')+'<p>'+esc((f.tags||[]).join(' · '))+'</p>'+
     row('预测财年 / 评级机构数',(e.year||'—')+' / '+(e.count??'—'))+row('预测每股收益（元） / 20 日变化',n(e.eps,3)+' / '+pct(e.change))+row('比较基准日 / 当时预测（元）',(snap.forecastBase||'—')+' / '+n(e.prior,3))+
     (news.length?'<h3>其他相关公告</h3>'+news.map(a=>'<a target="_blank" rel="noopener noreferrer" href="https://data.eastmoney.com/notices/detail/'+r.code+'/'+a.ref+'.html">'+esc(a.title)+' ↗<br><small>'+esc(a.time)+'</small></a>').join(''):'')+'<p class="muted">pp 表示百分点。行业成交额比根据收盘价与成交量估算，不代表资金净流入。</p>');
   function calc(){
     const input=$('entry'),price=input.valueAsNumber,ratio=Q.ratio(z,price);
+    $('sizing').textContent=sizing(v,price);
     $('calc').textContent=!input.validity.valid||!Number.isFinite(price)?'请输入有效价格，最多两位小数。':ratio==null?'缺少压力、止损或价格不高于止损，无法计算。':'R = '+n(ratio)+'　'+(price<z.trigger?'未达到触发价':price>z.cap?'超出允许价，空间不足':v.ready&&!historyMode&&!delayed?'价格落在条件区间，仍需核实成交':'仅价格条件满足，不能据此交易');
   }
-  $('entry').oninput=calc;calc();
+  $('capital').oninput=$('entry').oninput=calc;calc();
 }
 function rules(){
   const b=snap.breadth||{},a=snap.announcements||{};
@@ -306,9 +313,11 @@ function download(title,header,rows){
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 }
 function validation(){
+  stats=versions[$('version').value]||null;
   const period=Number($('period').value),kind=$('kind').value,skips={};
   $('evidence').textContent=!stats?'验证档案暂不可用，未展示收益数据。':stats.dates.length?'独立前瞻记录截至 '+stats.asOf+'，窗口内共 '+stats.dates.length+' 个冻结日。至少 30 条有效记录和 10 个信号日才显示收益，超额单位为百分点。':'等待首批正式信号冻结。新版单独积累样本，未达到展示门槛时显示“—”。';
   if(stats?.dates?.length)$('evidence').textContent+=' 冻结信号按当时快照留存，后续盘后更新、达标和候选数量可能不同。';
+  if(stats?.version==='4.0.0')$('evidence').textContent+=' 4.0 仅保留当时的封存结果，不再累计。';
   if(historyMode&&stats)$('evidence').textContent+=' 验证表使用全局最新记录，不随回看日期改变。';
   $('stats').innerHTML=Q.ids.map(k=>{
     const r=stats?.rows.find(x=>x.period===period&&x.kind===kind&&x.id===k)||{};
@@ -319,9 +328,13 @@ function validation(){
   $('excluded').textContent=Object.entries(skips).map(([k,v])=>k+' '+v+' 条').join(' · ')||'暂无可核实的到期记录。';
 }
 async function init(){
+  const seq=++studySeq;
   load();
-  try{const v=await get('snapshots/validation.json');stats=v.version===Q.VERSION?v:null;}catch{stats=null;}
-  validation();
+  const [v,old,legacy]=await Promise.all(['snapshots/validation.json','snapshots/validation-4.0.0.json','replay/study.json'].map(p=>get(p).catch(()=>null)));
+  if(seq!==studySeq)return;
+  versions={};
+  for(const stats of [old,v])if(stats&&[Q.VERSION,'4.0.0'].includes(stats.version))versions[stats.version]=stats;
+  replay=legacy;validation();replayTable();
 }
 $('refresh').onclick=init;$('dates').onchange=e=>load(e.target.value);
 $('strategies').onclick=e=>{const b=e.target.closest('button');if(b)select(b.dataset.key);};
@@ -329,6 +342,8 @@ $('scope').onclick=e=>{if(e.target.dataset.scope){scope=e.target.dataset.scope;p
 $('prev').onclick=()=>{page--;render();};$('next').onclick=()=>{page++;render();};
 $('order').onchange=$('noticeFilter').onchange=$('search').oninput=()=>{page=0;render();};
 $('announcements').onclick=openNotices;
+$('health').onclick=health;$('sectors').onclick=sectors;$('monitor').onclick=monitor;$('study').onclick=study;
+$('version').onchange=validation;
 $('rows').onclick=e=>{const row=e.target.closest('tr');if(row)detail(filtered[Number(row.dataset.index)]);};
 $('sources').onclick=sources;$('help').onclick=rules;$('close').onclick=()=>$('drawer').close();
 $('drawer').onclick=e=>{if(e.clientX<$('drawer').getBoundingClientRect().left&&e.detail)$('drawer').close();};

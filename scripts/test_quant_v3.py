@@ -16,6 +16,7 @@ from test_market_watch import Monitor
 
 class ResearchTest(unittest.TestCase):
     def test_insights(self):
+        subprocess.run(['node', str(Path(__file__).with_name('test_research_ui.js'))], check=True)
         subprocess.run(['node', str(Path(__file__).with_name('test_insights.js'))], check=True)
 
     def test_watch_new_disclosures(self):

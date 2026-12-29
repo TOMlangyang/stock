@@ -102,3 +102,15 @@ dialog::backdrop{background:#152e3a54;backdrop-filter:blur(3px)}body:has(dialog[
 @media(max-width:1320px){#quotes th,#quotes td{padding:11px 10px}#quotes td:first-child,#quotes th:first-child{padding-left:15px}#rows .clip{max-width:165px}}
 @media(max-width:850px){#announcements{padding:11px 14px;gap:6px 12px}#announcements .period{order:2;width:100%;text-align:left}#announcements strong{font-size:14px}.go{order:0}}
 @media(max-width:580px){#announcements{display:grid;grid-template-columns:auto 1fr auto;gap:6px 8px;padding:10px;text-align:left}#announcements .period{grid-column:1/-1}#announcements .go{order:1}#announcements .flag{padding:2px 4px;font-size:11px}#rows td:nth-child(2) .clip{max-width:155px}#quotes td:first-child,#quotes th:first-child{padding-left:10px}.panelhead .tools:has(#noticeFilter){flex-wrap:wrap}.panelhead .tools #search{flex-basis:100%}#body .filing{padding:10px}}
+.researchBar{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
+.researchBar button{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:13px 16px;color:#265756;font-weight:600;background:linear-gradient(117deg,#f8fffcdb,#e5f1eebb);border:1px solid #d3e3df;border-radius:14px;box-shadow:inset 0 1px 0 white,0 4px 16px #36565306}
+.researchBar button:nth-child(even){background:linear-gradient(117deg,#ffffffdb,#e9eff6);border-color:#dbe4ed;color:#3a536a}
+.researchBar button:hover{border-color:#90b8b5;box-shadow:0 4px 12px #385c6111}
+.researchBar small{font-weight:400;color:var(--soft)}
+.extract{background:#eff6f5;padding:9px 12px;margin:0 0 8px;border-radius:10px}
+#body .extract .pair{padding:4px 0;font-size:13px}#body .extract span{max-width:70%;color:#185a52;font-weight:600}
+#body .tools{flex-wrap:wrap}#body select{max-width:100%}
+#body .filing .lite,#body #moreEvents,#body #moreSectors{margin:8px 6px 0 0}
+#historical table{min-width:600px}
+@media(max-width:970px){.researchBar button{align-items:flex-start;flex-direction:column;padding:10px 14px;gap:2px}}
+@media(max-width:630px){.researchBar{grid-template-columns:repeat(2,1fr);gap:7px}.researchBar button{padding:9px 12px}.researchBar small{font-size:11px}}

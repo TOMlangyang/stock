@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f3f6f6">
 <title>量化选股 · 沪深主板</title>
-<link rel="stylesheet" href="dashboard.css?v=44">
-<script defer src="strategy.js?v=45"></script><script defer src="insights.js?v=45"></script><script defer src="dashboard.js?v=45"></script>
+<link rel="stylesheet" href="dashboard.css?v=46">
+<script defer src="strategy.js?v=46"></script><script defer src="insights.js?v=46"></script><script defer src="research.js?v=46"></script><script defer src="dashboard.js?v=46"></script>
 </head>
 <body>
 <main>
@@ -21,6 +21,12 @@
 <section class="market" id="market"></section>
 <div id="safety"></div>
 <button id="announcements" aria-haspopup="dialog">公告异动</button>
+<div class="researchBar">
+<button id="health"><span>数据体检</span><small>覆盖与拦截</small></button>
+<button id="sectors"><span>产业与催化</span><small>行业与公司公告</small></button>
+<button id="monitor"><span>盘中核验</span><small>开盘与后续跟踪</small></button>
+<button id="study"><span>组合推演</span><small>仓位与回撤</small></button>
+</div>
 <div class="sectionTitle"><h2>策略池</h2><div class="tools"><button class="lite" id="sources">数据来源 ↗</button><button class="lite" id="help">筛选规则 ↗</button></div></div>
 <div id="strategies"></div>
 <section class="panel">
@@ -34,7 +40,7 @@
 </section>
 </div>
 <section class="panel" id="validation">
-<div class="panelhead"><h2>策略验证</h2><div class="tools"><select id="kind" aria-label="验证样本"><option value="signal">策略信号</option><option value="entry">条件候选 · 开盘触发</option></select>
+<div class="panelhead"><h2>策略验证</h2><div class="tools"><select id="version" aria-label="验证版本"><option value="4.1.0">4.1 前瞻</option><option value="4.0.0">4.0 封存</option></select><select id="kind" aria-label="验证样本"><option value="signal">策略信号</option><option value="entry">条件候选 · 开盘触发</option></select>
 <select id="period" aria-label="持有期"><option value="5">5 个交易日</option><option value="20" selected>20 个交易日</option><option value="60">60 个交易日</option></select></div></div>
 <p id="evidence" class="muted">读取独立记录中…</p>
 <div class="scroll"><table><thead><tr><th>策略</th><th>冻结数</th><th>有效 / 到期</th><th>信号日</th><th>非跌停胜率</th><th>非跌停均值</th><th>含跌停估值胜率</th><th>含跌停估值均值</th><th>非跌停中位数</th><th>对沪深 300</th><th>对主板样本</th><th>最差逆向波动</th><th>近期超额</th></tr></thead><tbody id="stats"></tbody></table></div>
@@ -43,6 +49,7 @@
 <p>含跌停估值两列按到期收盘价计入跌停样本，沿用相同的费用假设，未假设跌停可以成交。其它收益列排除到期收盘跌停的样本。缺行情样本仍单列，两组分别检查样本门槛。</p>
 <p>超额为扣费后收益减去同期沪深 300 价格指数收益或同日可核验主板样本等权收益，以百分点计。等权样本有效率须达到 90%。最差逆向波动取所有有效样本相对开盘入场价的最低收盘收益。近期超额仅比较最近 20 个已到期的交易日与沪深 300。</p>
 <p>每组至少 30 条有效记录、10 个不同信号日才展示收益统计，近期指标另行检查。相邻持有期和同股信号可能重叠，结果仅供研究，不能视作组合收益或盈利证明。旧版历史回放与新版前瞻样本隔离。</p></details>
+<details><summary>旧版量价历史回放 · 独立样本</summary><div id="historical">历史回放暂未取得。</div></details>
 </section>
 <footer><span>沪深主板普通 A 股 · 收盘研究工具 · 规则版本 4.1</span><span>价格单位为元，时间为北京时间。市场有风险，信号需独立核实。</span></footer>
 </main>
