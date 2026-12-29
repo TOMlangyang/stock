@@ -449,6 +449,15 @@ def scan():
         save(OUT/'marks.json',obs)
     from quant_evidence import evidence
     supplement=evidence(source,result,STORE,{**existing,**marks},obs['sessions'],previous)
+    # An optional enrichment must not hold up a first close or the trading gate.
+    if previous or clock.hour>=17:
+        from quant_documents import supplement
+        try:
+            supplement(source,result,metadata,now(),budget=60 if clock.hour>=17 else 12)
+        except Exception as exc:
+            print('公告正文增量待补',type(exc).__name__)
+            if previous and previous.get('documents'):
+                result['documents']=previous['documents']
     result['rulesDigest']=hashlib.sha256(Path('data/quant/strategy.js').read_bytes()).hexdigest()
     result['updated']=now().isoformat(timespec='seconds')
     save(OUT/'evidence.json',supplement)
