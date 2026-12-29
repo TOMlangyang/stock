@@ -12,6 +12,9 @@ from test_quant_v4 import Strategies  # include the shared engine tests in the e
 
 
 class ResearchTest(unittest.TestCase):
+    def test_insights(self):
+        subprocess.run(['node', str(Path(__file__).with_name('test_insights.js'))], check=True)
+
     def test_watch_new_disclosures(self):
         from unittest.mock import Mock
         from quant_news import add_news
