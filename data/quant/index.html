@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f3f6f6">
 <title>量化选股 · 沪深主板</title>
 <link rel="stylesheet" href="dashboard.css?v=40">
-<script defer src="strategy.js?v=40"></script><script defer src="dashboard.js?v=40"></script>
+<script defer src="strategy.js?v=40"></script><script defer src="dashboard.js?v=41"></script>
 </head>
 <body>
 <main>
@@ -20,11 +20,11 @@
 <div id="board" hidden>
 <section class="market" id="market"></section>
 <div id="safety"></div>
-<div class="sectionTitle"><h2>策略池</h2><button class="lite" id="help">筛选规则与数据范围 ↗</button></div>
+<div class="sectionTitle"><h2>策略池</h2><div class="tools"><button class="lite" id="sources">数据来源 ↗</button><button class="lite" id="help">筛选规则 ↗</button></div></div>
 <div id="strategies"></div>
 <section class="panel">
 <div class="panelhead"><div class="tabs" id="scope" aria-label="筛选阶段">
-<button data-scope="all">全部线索</button><button data-scope="qualified">形态与基本条件</button><button data-scope="ready">条件候选</button></div>
+<button data-scope="all">全部线索</button><button data-scope="qualified">策略达标</button><button data-scope="ready">条件候选</button></div>
 <div class="tools"><input id="search" type="search" placeholder="股票、代码或行业" aria-label="池内搜索"><select id="order" aria-label="池内排序"><option value="default">策略默认排序</option><option value="r">收益风险比 ↓</option><option value="strength">20 日超额 ↓</option><option value="vol">当日量比 ↓</option></select></div></div>
 <div id="summary"></div>
 <div class="scroll" tabindex="0"><table id="quotes"><thead><tr><th>股票 / 代码</th><th>行业 / 概念</th><th>收盘 / 涨跌</th><th>近 60 日走势</th><th>入池依据</th><th>状态 / 主要限制</th><th>触发 / 止损</th><th>压力 / R</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>

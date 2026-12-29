@@ -68,7 +68,7 @@ function spark(raw,large=false){
   return '<svg class="spark '+tone(a.at(-1)-a[0])+'" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="近 '+a.length+' 个交易日收盘走势"><title>'+n(lo)+' 至 '+n(hi)+' 元</title><polygon points="2,'+h+' '+pts+' '+(w-2)+','+h+'" fill="currentColor" fill-opacity=".06" stroke="none"/><polyline points="'+pts+'" stroke-width="'+(large?2:1.45)+'"/></svg>';
 }
 function reasons(v){return [...v.missing,...v.block,...result.gates];}
-function stage(v){return v.ready?'条件候选':v.qualified?'条件符合':'跟踪中';}
+function stage(v){return v.ready?'条件候选':v.qualified?'策略达标':'跟踪中';}
 function render(){
   document.querySelectorAll('[data-scope]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.scope===scope));
   const a=result.pools[choice],q=$('search').value.trim().toLowerCase(),key=$('order').value;
@@ -93,12 +93,42 @@ function drawer(title,html){
   $('heading').textContent=title;$('body').innerHTML=html;
   $('drawer').showModal();$('drawer').scrollTop=0;
 }
+const provider=r=>r.provider==='sina'?'新浪财经':r.provider==='tencent'?'腾讯财经':'未记录';
+const pair=(label,value)=>'<div class="pair">'+esc(label)+'<span>'+esc(value)+'</span></div>';
+function sources(){
+  const a=snap.announcements||{},roster=snap.roster||{},rows=snap.rows;
+  const count=fn=>rows.filter(fn).length;
+  const sina=count(r=>r.provider==='sina'),qq=count(r=>r.provider==='tencent');
+  const api='https://github.com/TOMlangyang/stock/';
+  const link=(url,name)=>'<a href="'+url+'" target="_blank" rel="noopener noreferrer">'+name+' ↗</a>';
+  const report=(v)=>Number.isInteger(v)?v+' 只':'未记录';
+  drawer('数据来源与覆盖','<p class="note">'+esc(snap.date)+' 收盘 · '+esc(snap.updated.slice(0,16).replace('T',' '))+' 更新<br>'+
+    (snap.partial?'本批为预览，未进入正式验证。':'本批为正式快照，仍可能有未完成核验的股票。')+'</p>'+
+    '<h3>沪深主板名单</h3>'+pair('沪市',roster['6']||'未记录')+pair('深市',roster['0']||'未记录')+
+    pair('已核验 / 待核验',snap.checked.length+' / '+snap.unknown.length+' 只')+
+    pair('其中基础筛查通过',report(rows.length))+
+    '<p>优先读取上交所、深交所公开名单。接口异常时使用七天内的交易所备份，超期后尝试巨潮资讯，再按代码、名称、交易状态和归母净资产等条件核验。名单日期与行情日期分别记录。</p>'+
+    '<h3>行情与复权</h3>'+pair('新浪财经历史日线',report(sina))+pair('腾讯财经历史日线',report(qq))+
+    (rows.length>qq+sina?pair('来源未记录',report(rows.length-qq-sina)):'')+
+    pair('交易边界已核实',report(count(r=>!!r.tradable)))+
+    '<p>以上按基础筛查通过的股票统计，包含缓存的历史日线。腾讯提供收盘报价与涨跌停价，历史优先用腾讯前复权日线，必要时改用新浪日线和复权因子。沪深 300、中证全指用于比较。涨跌停及炸板池由 AKShare 读取东方财富数据。</p>'+
+    '<h3>东方财富数据中心及公告</h3>'+pair('财务趋势字段完整',report(count(r=>r.finance?.complete)))+
+    pair('当日公告读取 / 接口总数',(a.read??'—')+' / '+(a.total??'—')+' 条')+
+    pair('公告分页核验',a.complete?'已完成':'待补齐')+
+    pair('下一财年盈利预测',report(snap.forecastCount))+pair('可与 20 个交易日前比较',report(snap.comparableCount))+
+    '<p>行业、概念、财报和机构每股收益预测按股票代码匹配。上修按同一预测财年比较，机构覆盖范围可能变化。公告按标题识别事件，在个股详情中可打开原文。分页完整不代表所有风险均已识别。</p>'+
+    '<h3>获取与计算方式</h3><p>GitHub Actions 在工作日收盘后定时运行 Python，通过 HTTPS 读取公开数据、检查日期和价格、补齐缺项，将结果保存为 JSON 快照。刷新按钮读取已发布的最新快照，不触发远程采集。</p>'+
+    '<p>量比、趋势、行业强度、市场状态、支撑压力和收益风险比均由代码计算。行业成交额比按价量估算，不能当作资金净流入。公开数据接口可能延迟、限流或更改字段。</p>'+
+    link(api+'actions/workflows/quant.yml','查看采集任务与日志')+link(api+'tree/main/scripts','查看采集脚本')+
+    link(api+'blob/main/data/quant/strategy.js','查看筛选和交易条件'));
+}
 function detail(v){
   const {r,plan:z}=v,x=r.research,f=r.finance||{},e=r.forecast||{};
-  const row=(label,value)=>'<div class="pair">'+esc(label)+'<span>'+esc(value)+'</span></div>';
+  const row=pair;
   const news=[...(r.priorNews||[]),...(r.news||[])].filter(a=>Q.visible(a,snap.date,snap.updated));
   drawer(r.name+'　'+r.code,'<div class="pair"><b>'+snap.date+' 收盘　'+n(r.price)+' 元</b><span class="'+tone(r.pct)+'">'+pct(r.pct)+'</span></div>'+
     '<p>'+esc([r.industry,...(r.themes||[]).slice(0,5)].filter(Boolean).join(' · '))+'</p>'+spark(r.closes,true)+
+    '<p class="muted">历史日线取自'+provider(r)+' · 名单来源 '+esc(snap.roster?.[r.code[0]]||'未记录')+'</p>'+
     '<h3>'+label(v.id)+'　<span class="flag">'+stage(v)+'</span></h3><p>'+esc(v.why.join(' · '))+'</p>'+
     '<div class="note">'+esc(reasons(v).join(' · ')||'需在下一交易日开盘核实价格、可交易状态和新增公告。')+'</div>'+
     '<h3>交易条件试算</h3>'+row('参考触发价 / 最高允许价',n(z.trigger)+' / '+n(z.cap))+row('支撑位 / 止损参考',n(z.support)+' / '+n(z.stop))+row('最近压力 / 触发价 R',n(z.target)+' / '+n(z.r))+
@@ -131,6 +161,11 @@ function exportCSV(){
     const {r,plan:z}=v;
     return [snap.date,Q.VERSION,historyMode?'历史重算':delayed?'未同步':snap.partial?'部分预览':'正式',result.m.state,label(choice),v.stage,'\t'+r.code,r.name,r.industry,(r.themes||[]).join(' / '),r.price,n(r.pct),v.why.join(' / '),stage(v),reasons(v).join(' / '),z.trigger,z.cap,z.support,z.stop,z.target,n(z.r),r.notice,snap.updated];
   });
+  header.push('历史日线来源','主板名单来源');
+  rows.forEach((values,i)=>{
+    const r=filtered[i].r;
+    values.push(provider(r),snap.roster?.[r.code[0]]||'未记录');
+  });
   const a=document.createElement('a');a.download=snap.date+'_'+label(choice)+'.csv';
   a.href=URL.createObjectURL(new Blob(['\ufeff'+[header,...rows].map(row=>row.map(safe).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
@@ -157,7 +192,7 @@ $('scope').onclick=e=>{if(e.target.dataset.scope){scope=e.target.dataset.scope;p
 $('prev').onclick=()=>{page--;render();};$('next').onclick=()=>{page++;render();};
 $('order').onchange=$('search').oninput=()=>{page=0;render();};
 $('rows').onclick=e=>{const row=e.target.closest('tr');if(row)detail(filtered[Number(row.dataset.index)]);};
-$('help').onclick=rules;$('close').onclick=()=>$('drawer').close();
+$('sources').onclick=sources;$('help').onclick=rules;$('close').onclick=()=>$('drawer').close();
 $('drawer').onclick=e=>{if(e.clientX<$('drawer').getBoundingClientRect().left&&e.detail)$('drawer').close();};
 $('csv').onclick=exportCSV;$('kind').onchange=$('period').onchange=validation;
 init();
