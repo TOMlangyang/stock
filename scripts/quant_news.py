@@ -133,7 +133,9 @@ def add_news(source,result,clock,previous=None,*,extended=False,backfill=False):
         # Keep complete, closed calendar-day lists separate from partial sessions.
         # Reload the preceding day once after midnight to catch late postings.
         covered={d for d in cached.get('closed',[]) if start<=d<day}
-        if backfill and result['announcements']['complete']:
+        # The live list can change mid-scan. Closed dates have independent page
+        # checks and must never satisfy (or depend on) the live trading gate.
+        if backfill:
             deadline=time.monotonic()+240
             for offset in range(1,7):
                 prior_day=(dt-timedelta(days=offset)).isoformat()

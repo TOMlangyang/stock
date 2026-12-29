@@ -61,6 +61,12 @@ class ResearchTest(unittest.TestCase):
         self.assertEqual(len(retry['watch']['closed']),6)
         self.assertEqual(retry['watch']['items'],archived['watch']['items'])
 
+        incomplete=dict(date=day,rows=[dict(code='600001')])
+        source.fetch.side_effect=[ValueError('live list shifted'),batch(),batch()]
+        add_news(source,incomplete,clock,archived,extended=True,backfill=True)
+        self.assertFalse(incomplete['announcements']['complete'])
+        self.assertEqual(len(incomplete['watch']['closed']),6)
+
     def test_permutation(self):
         self.assertAlmostEqual(corr([1,2,2,4],[4,3,3,1]),-1)
         self.assertIsNone(corr([1,1],[1,2]))
