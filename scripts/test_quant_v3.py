@@ -44,6 +44,23 @@ class ResearchTest(unittest.TestCase):
         self.assertEqual(again['watch']['items'],s['watch']['items'])
         self.assertTrue(again['watch']['early']['complete'])
 
+        archived=dict(date=day,rows=[dict(code='600001')])
+        old=notice(5,'股东减持计划预披露公告',dt='2026-12-28')
+        old['display_time']='2026-12-27 19:15:00'
+        stale=dict(old,art_code='AN2026122200000001',display_time='2026-12-22 17:00:00')
+        source.fetch.side_effect=[batch(notice(2,'股东拟减持股份')),batch(),batch(old,stale),
+                                  ValueError('unavailable'),batch(),batch(),batch(),batch()]
+        add_news(source,archived,clock,again,extended=True,backfill=True)
+        self.assertEqual(len(archived['watch']['closed']),5)
+        self.assertNotIn('2026-12-27',archived['watch']['closed'])
+        self.assertEqual(len(archived['watch']['items']),4)
+        self.assertEqual(len(archived['rows'][0]['news']),1)
+        retry=dict(date=day,rows=[dict(code='600001')])
+        source.fetch.side_effect=[batch(notice(2,'股东拟减持股份')),batch(),batch()]
+        add_news(source,retry,clock,archived,extended=True,backfill=True)
+        self.assertEqual(len(retry['watch']['closed']),6)
+        self.assertEqual(retry['watch']['items'],archived['watch']['items'])
+
     def test_permutation(self):
         self.assertAlmostEqual(corr([1,2,2,4],[4,3,3,1]),-1)
         self.assertIsNone(corr([1,1],[1,2]))

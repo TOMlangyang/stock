@@ -117,18 +117,20 @@ function reportFor(r){
   if(!reports.has(r.code))reports.set(r.code,I.explain(r,snap,drivers));
   return reports.get(r.code);
 }
+function reviewedDays(){
+  return (snap.watch?.closed||[]).length+Number(!!snap.announcements?.complete);
+}
 function coverage(){
-  let info=snap.watch?'近 7 个自然日内已归档 '+snap.watch.sessions.length+' 个扫描日。':'旧快照仅保留部分公告。';
+  let info=snap.watch?'按公开时间筛选近 7 个自然日，已核对 '+reviewedDays()+' 天的公告日列表。':'旧快照仅保留部分公告。';
   if(!snap.announcements?.complete||snap.watch&&!snap.watch.early?.complete)info+='公告列表未读全。';
   return info+'未命中仍可能有遗漏。';
 }
 function noticeBanner(){
   const t=I.stats(book.items);
-  const counts=t.byCategory.filter(x=>I.categories.slice(0,2).includes(x.category))
-    .map(x=>'<span>'+x.category+' <b>'+x.companies+'</b> 家</span>').join('');
+  const counts='<span>减持计划披露 <b>'+t.salePlans+'</b> 家</span><span>定增方案披露 <b>'+t.offers+'</b> 家</span>';
   const limited=!snap.watch||!snap.announcements?.complete||!snap.watch.early?.complete;
   $('announcements').innerHTML='<strong><svg viewBox="0 0 24 24"><path d="M6 10a6 6 0 0 1 12 0v4l2 3H4l2-3zM10 20a3 3 0 0 0 4 0M12 2v2"/></svg>公告异动</strong>'+
-    '<span class="period">主板样本 · '+(limited?'部分记录':'近 7 日归档 '+snap.watch.sessions.length+' 天')+'</span>'+
+    '<span class="period">主板样本 · 近 7 日'+(limited?'（部分记录）':reviewedDays()<7?'（已核 '+reviewedDays()+' 天）':'')+'</span>'+
     '<span><b>'+t.companies+'</b> 家 · <b>'+t.docs+'</b> 份</span>'+
     '<span class="flag level2">重点核查 '+t.key+' 家</span>'+counts+'<span class="go">查看明细 ↗</span>';
 }
@@ -138,7 +140,7 @@ function noticeChip(code){
   const top=items.reduce((a,b)=>a.level>=b.level?a:b);
   const main=top.topics[0];
   return '<small><span class="flag level'+top.level+'" title="'+esc(items.map(a=>a.time+' '+a.summary).join('\n'))+'">'+
-    (top.level===2?'! ':'')+main.category+(top.level===0?'进展':'')+(items.length>1?' +'+(items.length-1):'')+'</span></small>';
+    (top.level===2?'! ':'')+(main.category==='股东减持'&&main.level===0?main.stage:main.category+(top.level===0?'进展':''))+(items.length>1?' +'+(items.length-1):'')+'</span></small>';
 }
 function noticeUrl(a){return 'https://data.eastmoney.com/notices/detail/'+a.code+'/'+a.ref+'.html';}
 function hints(a){return a.topics.map(t=>t.note).join(' ');}
@@ -168,7 +170,7 @@ function openNotices(){
   const categories=t.byCategory.map(x=>'<option value="'+x.category+'">'+x.category+' · '+x.companies+' 家 / '+x.docs+' 份</option>').join('');
   drawer('公告异动与风险提示','<div class="note">'+book.start+' 至 '+snap.date+' · 基础样本 '+snap.rows.length+' 只<br>'+
     esc(coverage())+' 按标题识别，用于核查，不能预测股价方向。<br>公司按代码、公告按编号去重。同一事项可有多份公告，一份公告也可能涉及多个类别。</div>'+
-    '<div class="noticeTools">'+
+    '<p class="muted">首页按披露减持计划、定增方案（含修订）的公司数统计。这里还包括不减持承诺、配套文件和其他进展。</p><div class="noticeTools">'+
     '<select id="topic" aria-label="公告类型"><option value="">全部类型 · '+t.companies+' 家</option>'+categories+'</select>'+
     '<select id="progress" aria-label="公告进展"></select>'+
     '<select id="rank" aria-label="提示级别"><option value="">全部提示级别</option>'+options([...I.labels].reverse())+'</select>'+

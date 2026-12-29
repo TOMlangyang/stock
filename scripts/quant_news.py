@@ -1,5 +1,6 @@
 """公告只作为核查线索。依据公告日、可见时间和证券代码，禁止提取未来公告。"""
 import re
+import time
 from http.client import HTTPException
 from datetime import date,datetime,timedelta
 from quant_market import CN,main_board
@@ -12,8 +13,8 @@ EVENT=r'中标|重大合同|签[订署].*合同|取得.*注册证|获得.*批准
 
 # A separate feed for explanations. Adding a title here must not change the
 # event model or move a company in or out of a frozen signal cohort.
-WATCH=(RISK+'|'+r'减持|定增|向特定对象发行|非公开发行|简易程序发行|配套资金|配股|限售|解禁|上市流通|'
-       r'质押|冻结|拍卖|强制平仓|司法划转|监管|处罚|处分|警示函|问询函|调查|诉讼|仲裁|违约|'
+WATCH=(RISK+'|'+r'减持|定增|定向增发|向特定对象发行|非公开发行|简易程序发行|配套资金|配股|限售|解禁|上市流通|'
+       r'质押|冻结|拍卖|强制平仓|司法划转|监管|处罚|处分|警示函|问询函|调查|诉讼|仲裁|违约|贷款逾期|借款逾期|'
        r'亏损|预亏|预减|续亏|业绩下滑|业绩预告|业绩快报|修正|减值|计提|破产|重整|清算|'
        r'异常波动|风险提示|澄清|会计差错|非标准审计|保留意见|无法表示意见|停产|停工|安全事故|终止|取消|撤回')
 
@@ -28,7 +29,7 @@ def parse(items,day,clock,*,watch=False):
                 or len(stamp)!=19 or stamp[:10]>day):
             continue
         try:
-            if watch and not 0<=(date.fromisoformat(notice)-date.fromisoformat(day)).days<=7:
+            if watch and not -6<=(date.fromisoformat(notice)-date.fromisoformat(day)).days<=7:
                 continue
             if datetime.strptime(stamp,'%Y-%m-%d %H:%M:%S').replace(tzinfo=CN)>clock:
                 continue
@@ -46,12 +47,14 @@ def parse(items,day,clock,*,watch=False):
                 yield k,record
 
 
-def pages(source,start,end,consume):
+def pages(source,start,end,consume,*,allow_empty=False,deadline=None):
     refs=set()
     done=False
     total=None
     def read(page):
         nonlocal total
+        if deadline is not None and time.monotonic()>=deadline:
+            raise TimeoutError('公告补查到达本轮时限')
         data=source.fetch(URL.format(page,start,end))['data']
         total=int(data['total_hits'])
         items=data['list']
@@ -70,7 +73,7 @@ def pages(source,start,end,consume):
         # Count unique document IDs, then reconcile newly inserted head entries.
         head=read(1)
         initial=total
-        if not head and total==0 and start!=end:
+        if not head and total==0 and (start!=end or allow_empty):
             return dict(read=0,total=0,complete=True)
         if not head or total>6000:
             raise ValueError('公告为空或超出分页范围')
@@ -96,7 +99,7 @@ def pages(source,start,end,consume):
     return dict(read=len(refs),total=total,complete=done)
 
 
-def add_news(source,result,clock,previous=None,*,extended=False):
+def add_news(source,result,clock,previous=None,*,extended=False,backfill=False):
     day=result['date']
     dt=date.fromisoformat(day)
     start=(dt-timedelta(days=6)).isoformat()
@@ -127,8 +130,21 @@ def add_news(source,result,clock,previous=None,*,extended=False):
         # Tomorrow-dated exchange filings can already be public after the close.
         # Only accept a verified publication timestamp at or before this run.
         early=pages(source,(dt+timedelta(days=1)).isoformat(),(dt+timedelta(days=7)).isoformat(),watch)
+        # Keep complete, closed calendar-day lists separate from partial sessions.
+        # Reload the preceding day once after midnight to catch late postings.
+        covered={d for d in cached.get('closed',[]) if start<=d<day}
+        if backfill and result['announcements']['complete']:
+            deadline=time.monotonic()+240
+            for offset in range(1,7):
+                prior_day=(dt-timedelta(days=offset)).isoformat()
+                if prior_day in covered or time.monotonic()>=deadline:
+                    continue
+                batch=pages(source,prior_day,prior_day,watch,allow_empty=True,deadline=deadline)
+                print('公告补查',prior_day,batch)
+                if batch['complete']:
+                    covered.add(prior_day)
         dates=sorted({d for d in cached.get('sessions',[]) if start<=d<day}|{day})
-        result['watch']=dict(sessions=dates,early=early,items=sorted(book.values(),
+        result['watch']=dict(sessions=dates,closed=sorted(covered),early=early,items=sorted(book.values(),
                               key=lambda a:(a['time'],a['ref'],a['code']),reverse=True))
         print('公告观察',early,'标题记录',len(book),'涉及股票',len({k for k,_ in book}))
     result['riskCodes']=sorted(k for k,items in seen.items() if any(a['risk'] for a in items.values()))

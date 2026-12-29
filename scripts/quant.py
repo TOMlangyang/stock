@@ -418,7 +418,8 @@ def scan():
     enrich(source,result,metadata,prices)
     enrich_lab(source,result,metadata,prices,wide)
     from quant_news import add_news
-    add_news(source,result,now(),metadata,extended=True)
+    add_news(source,result,now(),metadata,extended=True,
+             backfill=bool(previous and (clock.hour>=18 or day<clock.date().isoformat())))
     result['rechecked']=bool(refresh or (previous or {}).get('rechecked'))
     check_partial(result)
     try:
