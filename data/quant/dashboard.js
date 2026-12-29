@@ -3,6 +3,7 @@ const Q=window.StockLab,$=id=>document.getElementById(id),esc=v=>String(v??'').r
 const n=(v,d=2,unit='')=>Number.isFinite(v)?v.toFixed(d)+unit:'—', pct=v=>n(v,1,'%'),pp=v=>n(v,2,' pp');
 const tone=v=>v>0?'up':v<0?'down':'',label=k=>Q.specs[k][0],done=a=>a.filter(v=>v.ready),confirmed=a=>a.filter(v=>v.qualified);
 const icons={growth:'M3 20h18M5 16v-3m6 3V9m6 7V6M3 9l6-5 4 2 7-4',lead:'M3 19h18M5 16 3 6l5 4 4-7 4 7 5-4-2 10z',pull:'M2 19 9 7l5 7 8-11m-6 0h6v6',turn:'M4 4v9a7 7 0 0 0 14 0V6m-5 5 5-5 5 5',event:'M5 2h10l5 5v15H5zM14 2v6h6M9 12h7m-7 5h5'};
+let expiryTimer;
 let snap,result,choice,stats,scope='all',page=0,filtered=[],token=0,historyMode=false,delayed=false;
 const I=window.StockInsights;
 let book,drivers,reports;
@@ -54,6 +55,18 @@ async function load(wanted){
     $('status').textContent=day+' 收盘 · '+(historyMode?'历史回看 · ':snap.partial?'部分预览 · ':'正式快照 · ')+snap.updated.slice(0,16).replace('T',' ')+' 更新';
     $('board').hidden=false;
     overview();noticeBanner();select(choice);validation();
+    clearTimeout(expiryTimer);
+    if(!historyMode&&!delayed){
+      const expiry=Date.parse(day+'T15:00:00+08:00')+86400000;
+      expiryTimer=setTimeout(()=>{
+        if(snap!==data)return;
+        delayed=true;
+        result.gates.unshift('快照已过次日下午三点，请刷新');
+        for(const v of allPlans())v.ready=false;
+        if($('drawer').open)$('drawer').close();
+        overview();select(choice);msg('快照超过使用时限，已切换为回看。请刷新以核对新交易日。');
+      },Math.max(0,expiry-Date.now()));
+    }
   }catch(e){if(seq===token){$('status').textContent='数据暂不可用';msg(e.message+'。请尝试刷新或选择其他已有日期。');}}
   finally{if(seq===token){$('refresh').disabled=false;$('dates').disabled=!$('dates').options[0]?.value?.match(/^\d{4}/);}}
 }
@@ -66,7 +79,7 @@ function overview(){
     '</div><div class="action"><small>筛选结论</small><strong>'+state+'</strong><p>已核验 '+snap.checked.length+' 只 · 待核验 '+snap.unknown.length+' 只</p></div>';
   const reason=[...gates];
   if(historyMode)reason.unshift('按当日快照重算，历史回看不发布候选');
-  if(!reason.length&&!ready)reason.push('暂无同时满足风险、市场与收益风险比要求的标的');
+  if(!reason.length&&!ready)reason.push(funnel().text+'。暂无通过全部条件的标的');
   $('safety').textContent=reason.join('　·　')+(reason.length?'。':'')+'下方线索仅供研究，条件候选仍需次日核实。';
 }
 function select(k){
@@ -110,7 +123,7 @@ function render(){
     const r=v.r,z=v.plan,a=reasons(v),name=esc(r.name);
     const t=(r.themes||[]).slice(0,2).join(' / ')||'—';
     const d=reportFor(r);
-    return '<tr data-index="'+(page*size+i)+'"><td><button aria-label="查看'+name+'详情">'+name+'</button><small>'+esc(r.code)+'</small>'+noticeChip(r.code)+'</td><td><span class="clip">'+esc(r.industry||r.finance?.group||'待核验')+'</span><small class="clip" title="'+esc(t)+'">'+esc(t)+'</small><small class="clip driver '+(d.match?'direct':'')+'" title="'+esc(d.brief)+'">'+esc(d.brief)+'</small></td><td><b>'+n(r.price)+'</b><small class="'+tone(r.pct)+'">'+pct(r.pct)+'</small></td><td>'+spark(r.closes)+'</td><td><span class="clip">'+esc(v.stage)+'</span><small class="clip" title="'+esc(v.why.join(' · '))+'">'+esc(v.why[choice==='turn'?1:0])+'</small></td><td><span class="flag '+(v.ready?'good':v.qualified?'warn':'')+'">'+stage(v)+'</span><small class="clip" title="'+esc(a.join(' · '))+'">'+esc(a[0]||'待次日开盘核实')+'</small></td><td>'+n(z.trigger)+'<small>'+n(z.stop)+'</small></td><td>'+n(z.target)+'<small class="'+(z.r>=Q.MIN_R?'down':'')+'">'+n(z.r,2,' R')+'</small></td><td>›</td></tr>';
+    return '<tr data-index="'+(page*size+i)+'"><td><button aria-label="查看'+name+'详情">'+name+'</button><small>'+esc(r.code)+'</small>'+noticeChip(r.code)+'</td><td><span class="clip">'+esc(r.industry||r.finance?.group||'待核验')+'</span><small class="clip" title="'+esc(t)+'">'+esc(t)+'</small><small class="clip driver '+(d.match?'direct':'')+'" title="'+esc(d.brief)+'">'+esc(d.brief)+'</small></td><td><b>'+n(r.price)+'</b><small class="'+tone(r.pct)+'">'+pct(r.pct)+'</small></td><td>'+spark(r.closes)+'</td><td><span class="clip">'+esc(v.stage)+'</span><small class="clip" title="'+esc(v.why.join(' · '))+'">'+esc(v.why[choice==='turn'?1:0])+'</small></td><td><span class="flag '+(v.ready?'good':v.qualified?'warn':'')+'">'+stage(v)+'</span><small class="clip" title="'+esc(a.join(' · '))+'">'+esc(a[0]||'待次日开盘核实')+'</small></td><td>'+n(z.trigger)+'<small>'+n(z.stop)+'</small></td><td>'+n(z.target)+'<small class="'+(z.r>=Q.MIN_R?'down':'')+'">'+(z.r!=null&&z.r<0&&z.r>-.005?'＜0 R':n(z.r,2,' R'))+'</small></td><td>›</td></tr>';
   }).join('');
   $('empty').hidden=!!filtered.length;
   $('empty').innerHTML='<strong>'+(q||filter?'本池未找到匹配项':scope==='ready'?'暂无条件候选':'暂无符合条件的线索')+'</strong>'+esc(q||filter?'可清空搜索、重置公告与驱动或切换策略池。':result.gates.join(' · ')||'没有通过当前筛选的股票，保持观察。');
@@ -192,10 +205,18 @@ function openNotices(){
     '<select id="rank" aria-label="提示级别"><option value="">全部提示级别</option>'+options([...I.labels].reverse())+'</select>'+
     '<select id="range" aria-label="股票范围"><option value="">全部基础样本</option><option value="strategy">当前池 · '+label(choice)+'</option><option value="ready">全部条件候选</option><option value="facts">已提取正文字段</option></select>'+
     '<input type="search" placeholder="输入股票名、代码或公告关键词" aria-label="查找公告" id="findNotice"></div>'+
-    '<div class="pair"><b id="hitCount" role="status"></b><button id="exportHits" class="lite">导出明细 ↓</button></div><div id="filings"></div>');
+    '<div class="pair"><b id="hitCount" role="status"></b><button id="exportHits" class="lite">导出明细 ↓</button></div><div id="filings"></div><button class="lite" id="moreFilings">继续显示</button>');
   const pool=new Set(result.pools[choice].map(v=>v.r.code));
   const ready=new Set(Q.ids.flatMap(k=>done(result.pools[k]).map(v=>v.r.code)));
-  let hits=[];
+  let hits=[],shown=0;
+  function showMore(){
+    const more=hits.slice(shown,shown+25);
+    $('filings').insertAdjacentHTML('beforeend',more.map(a=>noticeCard(a,true)).join(''));
+    shown+=more.length;
+    $('moreFilings').textContent='继续显示 · 已展示 '+shown+' / '+hits.length+' 条';
+    $('moreFilings').hidden=shown>=hits.length;
+  }
+  $('moreFilings').onclick=showMore;
   function stages(){
     const topic=$('topic').value;
     const choices=new Set(all.flatMap(a=>a.topics.filter(t=>!topic||t.category===topic).map(t=>t.stage)));
@@ -213,7 +234,8 @@ function openNotices(){
     const s=I.stats(hits);
     $('hitCount').textContent=s.companies+' 家公司 · '+s.docs+' 份公告';
     $('exportHits').disabled=!hits.length;
-    $('filings').innerHTML=hits.map(a=>noticeCard(a,true)).join('')||'<p>本次筛选未匹配到已归档的公告。</p>';
+    $('filings').innerHTML=hits.length?'':'<p>本次筛选未匹配到已归档的公告。</p>';
+    shown=0;showMore();
   }
   $('exportHits').onclick=()=>download('公告异动',['交易日','代码','名称','收盘价','公开时间','公告日','级别','类型与进展','标题','核查要点','链接','覆盖范围'],
     hits.map(a=>[snap.date,'\t'+a.code,book.byCode.get(a.code).name,book.byCode.get(a.code).price,a.time,a.notice,I.labels[a.level],a.summary,a.title,hints(a),noticeUrl(a),coverage()]));
@@ -243,9 +265,9 @@ function sources(){
     pair('公告分页核验',a.complete?'已完成':'待补齐')+
     pair('提前公开的公告列表',snap.watch?.early?.complete?'分页已读完':'无记录或待补齐')+
     pair('涨跌停看板可用档案',drivers.dates.length+' / 5 个交易日')+
-    '<p>'+esc(coverage())+' 个股归因采用涨跌停看板中同代码的记录，行业概念联动仅作参考。公告提示独立展示，不改变策略门槛、排序或验证样本。</p>'+
+    '<p>'+esc(coverage())+' 个股归因采用涨跌停看板中同代码的记录，行业概念联动仅作参考。严重风险标题会拦截，列表未核全会暂停新增。减持或定增本身只作核查提示。</p>'+
     pair('下一财年盈利预测',report(snap.forecastCount))+pair('可与 20 个交易日前比较',report(snap.comparableCount))+
-    '<p>行业、概念、财报和机构每股收益预测按股票代码匹配。上修按同一预测财年比较，机构覆盖范围可能变化。公告按标题识别事件，在个股详情中可打开原文。分页完整不代表所有风险均已识别。</p>'+
+    '<p>行业、概念、财报和机构每股收益预测按股票代码匹配。上修按同一预测财年比较，机构覆盖范围可能变化。公告以标题识别事件。优先读取部分减持、定增、合同等文件的前 1 至 3 页，按原文单位摘录数值。可在详情中打开原文。分页完整不代表所有风险均已识别。</p>'+
     '<h3>获取与计算方式</h3><p>GitHub Actions 在工作日收盘后定时运行 Python，通过 HTTPS 读取公开数据、检查日期和价格、补齐缺项，将结果保存为 JSON 快照。刷新按钮读取已发布的最新快照，不触发远程采集。</p>'+
     '<p>量比、趋势、行业强度、市场状态、支撑压力和收益风险比均由代码计算。行业成交额比按价量估算，不能当作资金净流入。公开数据接口可能延迟、限流或更改字段。</p>'+
     link(api+'actions/workflows/quant.yml','查看采集任务与日志')+link(api+'tree/main/scripts','查看采集脚本')+
@@ -262,7 +284,7 @@ function detail(v){
     insightSection(r)+
     '<h3>'+label(v.id)+'　<span class="flag">'+stage(v)+'</span></h3><p>'+esc(v.why.join(' · '))+'</p>'+
     '<div class="note">'+esc(reasons(v).join(' · ')||'需在下一交易日开盘核实价格、可交易状态和新增公告。')+'</div>'+
-    '<h3>交易条件试算</h3>'+row('参考触发价 / 最高允许价',n(z.trigger)+' / '+n(z.cap))+row('支撑位 / 止损参考',n(z.support)+' / '+n(z.stop))+row('最近压力 / 触发价 R',n(z.target)+' / '+n(z.r))+
+    '<h3>交易条件试算</h3>'+row('参考触发价 / 最高允许价',n(z.trigger)+' / '+(z.cap!=null&&z.cap<z.trigger?'无可行区间':n(z.cap)))+row('支撑位 / 止损参考',n(z.support)+' / '+n(z.stop))+row('最近压力 / 触发价 R',n(z.target)+' / '+n(z.r))+
     row('压力来源 / 计费后初始风险',(z.ceiling||'—')+' / '+pct(z.risk))+
     '<label class="pair">假设开盘价（元）<input id="entry" inputmode="decimal" type="number" min="0.01" step="0.01" value="'+n(z.trigger)+'"></label><p id="calc" class="note"></p>'+
     '<small>触发价取收盘价上方一档。R 已扣假设成本 0.20%。以最近压力测算上行空间，不保证达到。隔夜跳空、涨跌停或停牌可能使止损无法成交。</small>'+
@@ -274,7 +296,7 @@ function detail(v){
   function calc(){
     const input=$('entry'),price=input.valueAsNumber,ratio=Q.ratio(z,price);
     $('sizing').textContent=sizing(v,price);
-    $('calc').textContent=!input.validity.valid||!Number.isFinite(price)?'请输入有效价格，最多两位小数。':ratio==null?'缺少压力、止损或价格不高于止损，无法计算。':'R = '+n(ratio)+'　'+(price<z.trigger?'未达到触发价':price>z.cap?'超出允许价，空间不足':v.ready&&!historyMode&&!delayed?'价格落在条件区间，仍需核实成交':'仅价格条件满足，不能据此交易');
+    $('calc').textContent=!input.validity.valid||!Number.isFinite(price)?'请输入有效价格，最多两位小数。':ratio==null?'缺少压力、止损或价格不高于止损，无法计算。':'R = '+n(ratio)+'　'+(z.cap<z.trigger?'按最近压力和止损测算，无可行开盘区间':price<z.trigger?'未达到触发价':price>z.cap?'超出允许价，空间不足':v.ready&&!historyMode&&!delayed?'价格落在条件区间，仍需核实成交':'仅价格条件满足，不能据此交易');
   }
   $('capital').oninput=$('entry').oninput=calc;calc();
 }

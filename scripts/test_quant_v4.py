@@ -4,7 +4,7 @@ import unittest
 from datetime import datetime,date,timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock,patch
 
 from quant_evidence import estimates,revision
 from quant_market import CN
@@ -46,6 +46,16 @@ class Strategies(unittest.TestCase):
         source.fetch.side_effect=[page(101,range(1,101)),page(100,[])]
         add_news(source,s,clock)
         self.assertFalse(s['announcements']['complete'])
+
+    def test_recheck_independent_count(self):
+        from quant_news import live_pages
+        incomplete=dict(complete=False,total=20,read=19)
+        for length,passed in [(20,True),(19,False)]:
+            second=dict(complete=True,read=length,total=length)
+            with patch('quant_news.pages',side_effect=[incomplete,second]) as query:
+                result=live_pages(None,'2026-12-28','2026-12-29',None,True)
+                self.assertEqual(result['complete'],passed)
+                self.assertEqual(query.call_count,2)
 
     def test_engine(self):
         js="""const Q=require('./data/quant/strategy.js'),assert=require('assert');

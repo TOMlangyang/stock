@@ -384,6 +384,8 @@ def scan():
     if (previous and not refresh and not previous['unknown'] and scheduled and previous.get('riskChecked')
             and previous.get('watch',{}).get('early',{}).get('complete')
             and previous['updated'][11:13]==clock.strftime('%H')
+            and (clock.hour<17 or (previous.get('documents') is not None and
+                 len(previous['documents']['items'])>=previous['documents']['eligible']))
             and previous.get('forecastCount',0)>0
             and previous.get('breadth',{}).get('up') is not None
             and all(r.get('industry') and 'base' in r.get('research',{}) and r.get('finance') and (r['research'].get('sample',0)<=60 or 'excess60' in r['research'])
@@ -418,7 +420,7 @@ def scan():
     enrich(source,result,metadata,prices)
     enrich_lab(source,result,metadata,prices,wide)
     from quant_news import add_news
-    add_news(source,result,now(),metadata,extended=True,
+    add_news(source,result,now(),metadata,extended=True,retry=bool(previous),
              backfill=bool(previous and (clock.hour>=18 or day<clock.date().isoformat())))
     result['rechecked']=bool(refresh or (previous or {}).get('rechecked'))
     check_partial(result)

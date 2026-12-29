@@ -52,14 +52,24 @@ function companyEvents(r){
     '<small>经营数据来自已披露财报，不能证明近期事件的收益已经兑现。</small>';
 }
 function allPlans(){return Q.ids.flatMap(k=>result.pools[k]);}
+function funnel(){
+  const ok=confirmed(allPlans()),codes=new Set(result.universe),safe=ok.filter(v=>codes.has(v.r.code));
+  const ratios=safe.map(v=>v.plan.r).filter(Number.isFinite);
+  const hi=ratios.length?Math.max(...ratios):null;
+  const text='策略达标 '+ok.length+' 条，财务与交易核验通过 '+safe.length+' 条'+
+    (hi===null?'':('，其中最高 R 为 '+(hi<1.8&&hi>=1.795?n(hi,4):n(hi))+'（门槛 1.80）'));
+  return {text,ok,safe,hi};
+}
 function health(){
-  const list=allPlans(),ok=confirmed(list),tallies=new Map();
+  const list=allPlans(),{ok,safe,hi}=funnel(),tallies=new Map();
   for(const v of ok)for(const why of new Set(v.block))tallies.set(why,(tallies.get(why)||0)+1);
   const news=x=>x?(x.complete?'完整 ':'待补 ')+x.read+' / '+(x.total??'未知'):'缺失';
   const count=fn=>snap.rows.filter(fn).length;
   drawer('数据体检 · '+snap.date,'<div class="note">'+esc((historyMode?'历史快照，按当前规则重算。':delayed?'同步待核验。':'')+(result.gates.join(' · ')||'当前无全局拦截。个股仍需通过全部筛选。'))+'</div>'+
     '<h3>从信号到候选</h3>'+pair('基础样本 / 通过财务与交易核验',snap.rows.length+' / '+result.universe.length+' 只')+
-    pair('策略达标 / 条件候选',ok.length+' / '+done(list).length+' 条')+
+    pair('策略达标 / 财务交易核验通过 / 候选',[ok.length,safe.length,done(list).length].join(' / ')+' 条')+
+    pair('通过核验后最高 R / 达到 1.8',n(hi)+' / '+safe.filter(v=>v.plan.r>=Q.MIN_R).length+' 条')+
+    '<h3>全部达标信号的受限原因</h3>'+
     [...tallies].sort((a,b)=>b[1]-a[1]).map(([k,v])=>pair(k,v+' 条')).join('')+
     '<small>按策略计数，同一股票可入多个池，拦截原因也可重叠。</small>'+
     '<h3>采集与缺失</h3>'+pair('快照更新',snap.updated.slice(0,19).replace('T',' '))+pair('最新收盘看板 / 量化', (inputHealth.board||'—')+' / '+(inputHealth.stamp||'—'))+

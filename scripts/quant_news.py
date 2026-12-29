@@ -100,7 +100,19 @@ def pages(source,start,end,consume,*,allow_empty=False,deadline=None):
     return dict(read=len(refs),total=total,complete=done)
 
 
-def add_news(source,result,clock,previous=None,*,extended=False,backfill=False):
+def live_pages(source,start,end,consume,retry):
+    state=pages(source,start,end,consume)
+    # If the live list shifted, never sum separate partial counts. A second
+    # pass must reconcile every ID on its own before releasing the gate.
+    if retry and not state['complete'] and state['read']>0:
+        print('公告变动，重新核对分页',start,end)
+        again=pages(source,start,end,consume,deadline=time.monotonic()+90)
+        if again['complete'] and again['read']>=(state['total'] or 0):
+            return again
+    return state
+
+
+def add_news(source,result,clock,previous=None,*,extended=False,backfill=False,retry=False):
     day=result['date']
     dt=date.fromisoformat(day)
     start=(dt-timedelta(days=6)).isoformat()
@@ -126,11 +138,11 @@ def add_news(source,result,clock,previous=None,*,extended=False,backfill=False):
             seen.setdefault(code,{})[item['ref']]=item
         if extended:
             watch(items)
-    result['announcements']=pages(source,day,day,daily)
+    result['announcements']=live_pages(source,day,day,daily,retry)
     if extended:
         # Tomorrow-dated exchange filings can already be public after the close.
         # Only accept a verified publication timestamp at or before this run.
-        early=pages(source,(dt+timedelta(days=1)).isoformat(),(dt+timedelta(days=7)).isoformat(),watch)
+        early=live_pages(source,(dt+timedelta(days=1)).isoformat(),(dt+timedelta(days=7)).isoformat(),watch,retry)
         # Keep complete, closed calendar-day lists separate from partial sessions.
         # Reload the preceding day once after midnight to catch late postings.
         covered={d for d in cached.get('closed',[]) if start<=d<day}
