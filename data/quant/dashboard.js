@@ -148,7 +148,7 @@ function noticeCard(a,company=false){
   const r=book.byCode.get(a.code);
   const notice=a.notice&&a.notice!==a.time.slice(0,10)?' · 公告日 '+esc(a.notice):'';
   return '<article class="filing">'+(company?'<div class="issuer"><strong>'+esc(r.name)+'　'+esc(a.code)+'</strong><small>'+snap.date+' 收盘 '+n(r.price)+' 元</small></div>':'')+
-    '<small>'+esc(a.time)+' 披露'+notice+'</small>'+
+    '<small>'+esc(a.time)+' 披露'+notice+'</small>'+(a.shared?' <span class="flag">关联 '+a.shared+' 只股票</span>':'')+
     '<a href="'+esc(noticeUrl(a))+'" target="_blank" rel="noopener noreferrer">'+esc(a.title)+' ↗</a>'+
     a.topics.map(t=>'<div><span class="flag level'+t.level+'">'+I.labels[t.level]+'</span> <b>'+esc(t.category+' · '+t.stage)+'</b></div><p>'+esc(t.note)+'</p>').join('')+'</article>';
 }

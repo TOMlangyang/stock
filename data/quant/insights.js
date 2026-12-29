@@ -66,7 +66,13 @@
     if(/立案|行政处罚|监管函|监管措施|公开谴责|纪律处分|警示函|问询函|违规担保|资金占用|风险警示|终止上市|退市风险|重大违法|非标准审计|保留意见|无法表示意见/.test(t)){
       const closed=/撤销.*风险警示|解除.*风险警示|终结调查|结案|不予处罚|解除.*违规担保|消除.*资金占用|无保留意见/.test(t);
       const inquiry=/问询函|监管函|回复/.test(t)&&!/立案|行政处罚|退市风险/.test(t);
-      add(5,closed?'处理进展':inquiry?'问询或回复':'监管事项',closed?0:inquiry?1:2,'核实涉及主体、监管文件原文和处理阶段。问询、调查与最终处罚需分开解读。');
+      if(/未被.*(处罚|监管措施)|未受.*(处罚|监管措施)|未.*受到.*处罚|不存在.*(行政处罚|立案调查)/.test(t))
+        add(5,'未受处罚说明',0,'核对统计时段和涉及主体，标题未表明新增处罚。');
+      else if(/(?:最近|近|过去)[一二三四五六七八九十0-9]+年.*(处罚|监管措施)|处罚.*整改情况/.test(t))
+        add(5,'历史监管说明',0,'披露历史监管记录和整改情况，需另查原决定日期及整改结果。');
+      else if(/整改报告|整改进展/.test(t))
+        add(5,'整改进展',1,'核对原监管决定、待整改内容和完成期限。');
+      else add(5,closed?'处理进展':inquiry?'问询或回复':'监管事项',closed?0:inquiry?1:2,'核实涉及主体、监管文件原文和处理阶段。问询、调查与最终处罚需分开解读。');
     }
     if(/诉讼|仲裁|违约|债务逾期|贷款逾期|借款逾期|破产|重整|清算/.test(t)){
       const closed=/撤诉|撤回.*(诉讼|仲裁)|和解|结案|履行完毕|执行完毕|清偿完毕|逾期.*已偿还/.test(t);
@@ -94,8 +100,13 @@
     for(const a of s.watch?.items||[])take(a.code,a);
     for(const r of s.rows)for(const a of [...(r.news||[]),...(r.priorNews||[])])take(r.code,a);
     const items=[...documents.values()].sort((a,b)=>b.time.localeCompare(a.time)||b.level-a.level||b.ref.localeCompare(a.ref));
-    const byStock=new Map();
+    const byStock=new Map(),refs=new Map();
+    for(const a of items)refs.set(a.ref,(refs.get(a.ref)||0)+1);
     for(const a of items){
+      if(refs.get(a.ref)>1){
+        a.shared=refs.get(a.ref);
+        for(const t of a.topics)t.note='此公告关联多只股票，请先核对实际涉及的公司。'+t.note;
+      }
       if(!byStock.has(a.code))byStock.set(a.code,[]);
       byStock.get(a.code).push(a);
     }

@@ -12,6 +12,9 @@ assert.equal(topic('向特定对象发行限售股上市流通').category,'限�
 assert.equal(topic('股份解除质押并再质押').level,1);
 assert.equal(topic('关于股票交易异常波动的公告').category,'交易异动');
 assert.equal(topic('公司收到立案告知书').level,2);
+assert.equal(topic('关于最近五年未被证券监管部门和交易所采取处罚或监管措施及整改情况的公告').stage,'未受处罚说明');
+assert.equal(topic('关于最近五年被证券监管部门采取行政处罚或监管措施的公告').stage,'历史监管说明');
+assert.equal(topic('关于公司收到行政监管措施决定书的公告').level,2);
 assert.equal(I.classify({title:'关于向特定对象发行债券'}),null);
 assert.equal(I.classify({title:'关于增持股份实施完毕'}),null);
 assert.equal(I.classify({title:'计提资产减值准备和损失处理内部控制制度'}),null);
@@ -33,6 +36,8 @@ const before=JSON.stringify(s);
 const book=I.makeBook(s,Q.visible),stat=I.stats(book.items);
 assert.equal(book.start,'2026-12-23');
 assert.equal(book.byStock.get(code).length,2);
+assert.equal(book.byStock.get(code)[0].shared,2);
+assert.equal(book.byStock.get(code)[1].shared,undefined);
 assert.equal(book.items.length,3);
 assert.deepEqual([stat.companies,stat.docs,stat.key],[2,2,2]);
 assert.equal(stat.byCategory.length,3);
