@@ -136,7 +136,23 @@ def enrich(source,result,previous,prices=None):
             old=prior.get(code,{}).get('research',{})
             if all(x.get(k)==old.get(k) for k in ('start20','start60','ret20','ret60')):
                 x.update({k:old[k] for k in ('market','excess20','excess60') if k in old})
+    # Recheck stale concept labels, retaining the original stamp on a failed fetch.
+    from datetime import date
+    def stale(k):
+        label=labels.get(k,{})
+        try:
+            age=(date.fromisoformat(day)-date.fromisoformat(label['boardDate'])).days
+        except (TypeError,KeyError,ValueError):
+            return True
+        return not label.get('industry') or age<0 or age>=7
     missing=sorted(r['code'] for r in rows if not labels.get(r['code'],{}).get('industry'))
+    # Prioritize new listings. Rotate older labels in bounded batches without
+    # delaying the first close publication with a whole-universe refresh.
+    if previous and previous.get('date')==day:
+        old=[r['code'] for r in rows if labels.get(r['code'],{}).get('industry') and stale(r['code'])]
+        missing+=sorted(old,key=lambda k:(labels[k].get('boardDate') or '',k))[:250]
+    if now().date().isoformat()!=day:
+        missing=[]
     from concurrent.futures import ThreadPoolExecutor
     def query(batch):
         try:
@@ -148,11 +164,18 @@ def enrich(source,result,previous,prices=None):
     with ThreadPoolExecutor(max_workers=4) as pool:
         for items in pool.map(query,batches):
             stamp=now().date().isoformat()
+            if stamp!=day:
+                continue
             for k,v in items.items():
                 if v.get('industry') or k not in labels:
                     labels[k]=dict(v,boardDate=stamp)
     for row in rows:
-        row.update(labels.get(row['code'],{}))
+        label=labels.get(row['code'],{})
+        if label.get('boardDate','')<=day:
+            row.update(label)
+        else:
+            for key in ('boardDate','industry','themes'):
+                row.pop(key,None)
     print('候选',len(rows),'行业',sum(bool(r.get('industry')) for r in rows),
           '概念',sum(bool(r.get('themes')) for r in rows),
           '扩展指标',sum(bool(r.get('research')) for r in rows),

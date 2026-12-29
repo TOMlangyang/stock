@@ -36,7 +36,7 @@ def parse(items,day,clock,*,watch=False):
         except ValueError:
             continue
         risk=bool(re.search(RISK,title))
-        if not (risk or re.search(WATCH if watch else EVENT,title)):
+        if not (risk or re.search(EVENT,title) or (watch and re.search(WATCH,title))):
             continue
         for item in a.get('codes',[]):
             k=item.get('stock_code','')

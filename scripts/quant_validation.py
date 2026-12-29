@@ -33,21 +33,26 @@ def outcome(path,signal=None):
             return '开盘未触发',None
     if any(v is None for v in path):
         return '缺行情',None
-    if path[-1][2]<=path[-1][4]:
-        return '跌停难退出',None
+    # A closing mark still exists when a sale at that price cannot be assumed.
+    locked=path[-1][2]<=path[-1][4]
     net=path[0][2]/entry
     worst=min(1,net)
     for prev,_,close,_,_ in path[1:]:
         net*=close/prev
         worst=min(worst,net)
-    return '有效',((net-1-.002)*100,(worst-1)*100)
+    return ('跌停难退出' if locked else '有效'),((net-1-.002)*100,(worst-1)*100)
 
 
 def summarize(samples,period,cal):
     reasons=Counter(row[1] for row in samples)
-    valid=[row for row in samples if row[2] is not None]
+    priced=[row for row in samples if row[2] is not None and row[1] in ('有效','跌停难退出')]
+    valid=[row for row in priced if row[1]=='有效']
     dates=set(x[0] for x in valid)
     out=dict(total=len(samples),n=len(valid),days=len(dates),states=dict(reasons))
+    out['priced']=len(priced)
+    if len(priced)>=30 and len({row[0] for row in priced})>=10:
+        out['markedMean']=fmean(row[2][0] for row in priced)
+        out['markedWin']=100*fmean(row[2][0]>0 for row in priced)
     if len(valid)<30 or len(dates)<10:
         return out
     values=[row[2][0] for row in valid]
@@ -80,7 +85,10 @@ def record(s,stamp,root,calendar):
     eligible=(not s.get('partial') and not dest.exists() and stamp.date().isoformat()==day
               and asof.tzinfo is not None and asof.astimezone(CN).date()==stamp.date()
               and asof.astimezone(CN).strftime('%H:%M')>='15:01' and asof<=stamp
-              and stamp.strftime('%H:%M')>='16:31' and s.get('riskChecked'))
+              and stamp.strftime('%H:%M')>='16:31' and s.get('riskChecked')
+              and s.get('announcements',{}).get('complete') is True
+              and s.get('watch',{}).get('early',{}).get('complete') is True
+              and all(type(s.get('breadth',{}).get(k)) is int and s['breadth'][k]>=0 for k in ('up','down')))
     engine=json.loads(subprocess.check_output(['node','-e',script],timeout=45,
                     input=json.dumps(s if eligible else None,allow_nan=False).encode()))
     obs=engine['record']
@@ -121,7 +129,7 @@ def record(s,stamp,root,calendar):
             def evaluate(code,rule=None):
                 return outcome([marks[t].get(code) for t in window],rule)
             performance={k:evaluate(k) for k in data['universe']}
-            safe=[v[0] for _,v in performance.values() if v]
+            safe=[v[0] for reason,v in performance.values() if reason=='有效' and v]
             equal=fmean(safe) if len(safe)>=.9*len(performance) and safe else None
             for r in data['signals']:
                 reason,v=performance[r['code']]
@@ -133,4 +141,10 @@ def record(s,stamp,root,calendar):
                 counts=dict(counts),planned=dict(planned),rows=[
                     dict(id=k,kind=kind,period=n,**summarize(groups[k,kind,n],n,calendar))
                     for k in engine['ids'] for kind in ('signal','entry') for n in PERIODS])
-    write(root/'validation.json',report)
+    current=root/'validation.json'
+    if current.exists():
+        old=json.loads(current.read_text())
+        if old.get('version')=='4.0.0' and old.get('model','').startswith('234d70e54b7d'):
+            if not (root/'validation-4.0.0.json').exists():
+                write(root/'validation-4.0.0.json',old)
+    write(current,report)

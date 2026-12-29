@@ -73,7 +73,16 @@ def evidence(source,s,root,marks,calendar,previous):
         if before['date']==prev and not before.get('partial') and before['updated'][:10]==prev:
             s['priorDate']=prev
             old={r['code']:r['news'] for r in before['rows'] if r.get('news')}
+            # Only consider the exact prior session's archived, public headlines.
+            prior_codes={r['code'] for r in before['rows']}
+            for a in before.get('watch',{}).get('items',[]):
+                if a['time'][:10]==prev and a['code'] in prior_codes:
+                    table=old.setdefault(a['code'],[])
+                    if not any(z['ref']==a['ref'] for z in table):
+                        table.append(a)
     flagged=set(s.get('riskCodes',[]))
+    flagged.update(a['code'] for a in s.get('watch',{}).get('items',[]) if a['time'][:10]==day and a.get('risk'))
+    s['riskCodes']=sorted(flagged)
     for path in sorted((root/'evidence').glob('????-??-??.json'),reverse=True):
         if path.stem>=day:
             continue

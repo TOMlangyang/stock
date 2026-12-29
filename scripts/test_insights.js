@@ -12,6 +12,9 @@ assert.equal(topic('向特定对象发行限售股上市流通').category,'限�
 assert.equal(topic('股份解除质押并再质押').level,1);
 assert.equal(topic('关于股票交易异常波动的公告').category,'交易异动');
 assert.equal(topic('公司收到立案告知书').level,2);
+assert.equal(topic('关于收到不予立案通知书的公告').level,0);
+assert.equal(topic('公司完成减持计划并披露下一期股份减持预披露公告').stage,'计划披露');
+assert.equal(topic('关于不存在违规担保及资金占用的专项说明').level,0);
 assert.equal(topic('关于最近五年未被证券监管部门和交易所采取处罚或监管措施及整改情况的公告').stage,'未受处罚说明');
 assert.equal(topic('关于最近五年被证券监管部门采取行政处罚或监管措施的公告').stage,'历史监管说明');
 assert.equal(topic('关于公司收到行政监管措施决定书的公告').level,2);

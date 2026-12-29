@@ -5,7 +5,7 @@
   else root.StockLab = build();
 })(globalThis, function () {
   'use strict';
-  const VERSION='4.0.0', COST=.002, MIN_R=1.8;
+  const VERSION='4.1.0', COST=.002, MIN_R=1.8;
   const specs={
     growth:['盈利上修','景气与盈利','同行业至少 5 家披露完整、过半营收增长。个股营收、归母利润和净利率同比改善，近四季经营现金流为正。下一财年一致预期 EPS 较 20 个交易日前上升至少 5%，两期评级机构数均不少于 3。','上修幅度、20 日行业相对收益'],
     lead:['主线龙头','行业与个股','剔除本股后至少 10 家同行。行业 5 日、20 日均跑赢宽基，过半上涨，近 5 日成交额较前 5 日扩张。个股 20 日跑赢同行至少 3 个百分点，位于组内前 20%，站上 20 日线，资金流量指标为正。','20 日行业相对收益、行业 5 日超额'],
@@ -22,7 +22,8 @@
       r.equity>0&&r.price>0&&finite(r.price)&&r.volumes?.at(-1)>0&&r.closes?.at(-1)===r.price;
   function regime(b={},index){
     let state='待核验',order=[];
-    if([b.green,b.above20,b.above60,index].every(finite)&&b.size>=500){
+    if([b.green,b.above20,b.above60].every(v=>finite(v)&&v>=0&&v<=100)&&[0,1,2].includes(index)&&
+        Number.isInteger(b.size)&&b.size>=500&&[b.up,b.down].every(n=>Number.isInteger(n)&&n>=0)){
       if((b.green<18&&b.above20<30)||(b.down>=50&&b.down>2*b.up)) state='极弱';
       else if(b.above20<40&&b.green>=55&&b.up>b.down){state='修复';order=['turn','event'];}
       else if(b.above20<35||index===0&&b.green<40) state='偏弱';
@@ -44,8 +45,10 @@
     const stop=a>0&&base>0?floor(Math.min(base-.35*a,p-.8*a)):null;
     const target=overhead[0]||null, trigger=round(p+.01);
     const plan={support:base?round(base):null,stop:stop>0?stop:null,target,trigger,
-      cap:target&&stop>0?floor(Math.min(stop/.92,(target+MIN_R*stop)/((1+MIN_R)*(1+COST)))):null};
+      cap:target&&stop>0?floor(Math.min(stop/(.92*(1+COST)),(target+MIN_R*stop)/((1+MIN_R)*(1+COST)))):null};
     plan.r=ratio(plan,trigger);
+    plan.ceiling=target?[[x.high20,'20 日高点'],[x.platform,'平台上沿'],[x.gap,'跳空缺口'],[x.pressure,'成交密集区'],[x.resistance,'历史阻力']].find(([v])=>v>p&&floor(v)===target)?.[1]||'局部前高':'';
+    plan.risk=plan.stop?100*(1-plan.stop/(trigger*(1+COST))):null;
     return plan;
   }
   function firstPull(r){
@@ -75,7 +78,8 @@
     const title=a.title.split(/[:：]/).at(-1);
     if(/终止|取消|减持|澄清|风险提示|未中标|候选|拟签|意向|框架|诉讼|更正|撤回|补充|辞退|未获|未通过|延期|否决|回购.*注销|法律意见/.test(title))return '';
     if(/中标|签订.*合同|签署.*合同|重大合同.*签署/.test(title))return '订单合同';
-    if(/取得.*注册证|获得.*(批准|注册)|获批|通过.*一致性评价/.test(title))return '产品获批';
+    if(!/债券|增发|定增|发行股票|发行股份|发行A股|股权转让|资产收购|出售资产|工商变更|临床试验/.test(title)&&
+        /(?:药品|新药|医疗器械|产品|疫苗|制剂|药物|试剂).*(?:获批上市|获准上市|获批生产|获准注册|注册证|批准上市|上市许可|取得.*生产批件)|(?:取得|获得|收到).*(?:药品|医疗器械|产品)注册证|通过.*一致性评价/.test(title))return '产品获批';
     if(/正式投产|建成投产/.test(title))return '产能落地';
     if(/业绩预告|业绩快报|重组|收购|股东增持|回购股份|战略合作|股权激励|投资建设/.test(title))return '待核影响';
     return '';
@@ -83,6 +87,11 @@
   function run(s){
     const checked=new Set(s.checked||[]),byGroup=new Map(),pools=Object.fromEntries(ids.map(k=>[k,[]]));
     const veto=new Set(s.riskBlocked||[]);
+    // Apply the same severe-risk veto to already public filings with a later cover date.
+    // Do not turn every informational label or financing announcement into a veto.
+    for(const a of s.watch?.items||[]){
+      if(visible(a,s.date,s.updated)&&(a.risk===true||/债务违约|贷款逾期|借款逾期|申请破产清算|被实施退市风险警示/.test(a.title)))veto.add(a.code);
+    }
     const rows=s.rows.filter(r=>checked.has(r.code)&&!veto.has(r.code)&&validName(r)&&r.notice&&r.notice<=s.date&&r.period<=r.notice&&
       r.research&&![...(r.news||[]),...(r.priorNews||[])].some(a=>visible(a,s.date,s.updated)&&(a.risk||/立案|行政处罚|重大违法|风险警示|退市风险|停牌公告/.test(a.title))));
     const indexes=new Set(rows.map(r=>r.research.market).filter(v=>[0,1,2].includes(v)));
@@ -96,6 +105,7 @@
     const gates=[];
     if(s.partial)gates.push('部分样本，仅预览');
     if(!s.announcements?.complete)gates.push('当日公告未查全');
+    if(s.watch?.early?.complete!==true)gates.push('提前公开公告待核验');
     if(!s.riskChecked)gates.push('风险复核未完成');
     if(!m.order.length)gates.push('市场'+m.state+'，暂停新增');
     const universe=[];
@@ -115,7 +125,7 @@
         if(!plan.stop)block.push('缺有效止损位');
         if(!plan.target)block.push('上方压力待确认');
         else if(plan.stop&&plan.r<MIN_R)block.push('收益风险比不足 1.8');
-        if(plan.stop>0&&1-plan.stop/plan.trigger>.08)block.push('初始风险超过 8%');
+        if(plan.stop>0&&1-plan.stop/(plan.trigger*(1+COST))>.08)block.push('初始风险超过 8%');
         const qualified=!missing.length;
         pools[id].push({id,r,stage,why,missing,priority,plan,block,qualified,ready:qualified&&!block.length&&!gates.length});
       }
@@ -154,13 +164,13 @@
         if(!(x.ma20>0&&p>x.ma20&&(x.lift>0||x.reclaim?.line>0)&&x.excess5>0&&x.freshLow===false))missing.push('底部结构或相对强度未确认');
         add('turn',turn,[turn,'20 日低点变化 '+show(x.lift)+'%','5 日超额 '+show(x.excess5)+' 个百分点'],missing,[x.excess5,x.lift],x.reclaim?.line||x.ma20);
       }
-      const old=(r.priorNews||[]).filter(a=>s.priorDate&&s.priorDate<s.date&&visible(a,s.priorDate,s.updated)&&classify(a)&&classify(a)!=='待核影响');
+      const old=(r.priorNews||[]).filter(a=>s.priorDate&&s.priorDate<s.date&&visible(a,s.priorDate,s.updated)&&a.time.slice(0,10)===s.priorDate&&classify(a)&&classify(a)!=='待核影响');
       const fresh=(r.news||[]).filter(a=>visible(a,s.date,s.updated)&&classify(a));
       if(old.length||fresh.length){
         const a=old[0]||fresh[0],missing=[];
-        if(!old.length)missing.push('等待前日明确事件与次日响应');
+        if(!old.length)missing.push(s.priorDate?'等待前日明确事件与次日响应':'缺前一交易日公告快照');
         if(!(excess>=2&&r.pct>0&&r.mult>=1.5&&x.closePos>=65))missing.push('量价响应不足');
-        if((r.news||[]).some(n=>/终止|更正|取消|澄清|风险提示|撤回/.test(n.title)))missing.push('有后续变更需复核');
+        if([...(r.news||[]),...(s.watch?.items||[]).filter(t=>t.code===r.code)].some(n=>visible(n,s.date,s.updated)&&n.time>=a.time&&/终止|更正|取消|澄清|风险提示|撤回/.test(n.title)))missing.push('有后续变更需复核');
         add('event',classify(a),[a.title,'当日跑赢同行 '+show(excess)+' 个百分点','当日量比 '+show(r.mult,2)],missing,[excess,r.mult],x.ma20);
       }
     }
@@ -178,7 +188,8 @@
   function freeze(s){
     const {m,gates,pools,universe}=run(s);
     return {version:VERSION,market:m.state,gates,universe,signals:ids.flatMap(id=>pools[id]
-      .filter(v=>v.qualified&&universe.includes(v.r.code)).map(v=>({id,code:v.r.code,ready:v.ready,price:v.r.price,plan:v.plan})))};
+      .filter(v=>v.qualified&&universe.includes(v.r.code)).map((v,rank)=>({id,code:v.r.code,ready:v.ready,price:v.r.price,plan:v.plan,rank:rank+1,
+        group:v.r.finance?.group||v.r.industry||'',marketFit:m.order.includes(id)})))};
   }
   return {run,freeze,specs,ids,regime,levels,ratio,firstPull,VERSION,COST,MIN_R,visible};
 });

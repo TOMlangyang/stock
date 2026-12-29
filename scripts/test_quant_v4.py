@@ -13,7 +13,7 @@ from quant_validation import outcome,record,summarize,write
 
 def fixture():
     return dict(date='2026-12-29',updated='2026-12-29T17:00:00+08:00',priorDate='2026-12-28',
-        riskChecked=True,announcements={'complete':True},
+        riskChecked=True,announcements={'complete':True},watch=dict(early=dict(complete=True),items=[]),
         checked=['600001'],breadth=dict(size=2000,above20=32,above60=20,green=56,up=40,down=10),
         rows=[dict(code='600001',name='样本',price=10,closes=[9.6,9.8,10],volumes=[100,120,160],
              pct=4,mult=1.8,period='2026-09-30',notice='2026-10-30',tradable='normal',equity=10,
@@ -81,6 +81,55 @@ class Strategies(unittest.TestCase):
         r.forecast.year=2028;assert(!Q.run(s).pools.growth.some(z=>z.ready));"""
         subprocess.run(['node','-e',js],input=json.dumps(fixture()),text=True,check=True)
 
+    def test_watch_gate_and_events(self):
+        script="""const Q=require('./data/quant/strategy.js'),assert=require('node:assert/strict');
+        const s=JSON.parse(require('fs').readFileSync(0,'utf8')),r=s.rows[0];
+        const isReady=()=>Q.freeze(s).signals.some(v=>v.ready);
+        assert(isReady());
+        const a={ref:'AN2026122900009876',title:'公司被立案调查',risk:true,
+                 code:r.code,time:'2026-12-29 16:01:00',notice:'2026-12-30'};
+        s.watch.items=[a];assert(!isReady());
+        a.time='2026-12-29 17:01:00';assert(isReady());
+        a.time='2026-12-29 16:01:00';a.title='公司披露定增预案';a.risk=false;assert(isReady());
+        s.watch.early.complete=false;assert(!isReady());
+        s.watch.early.complete=true;delete s.breadth.down;assert(!isReady());s.breadth.down=10;
+        assert.equal(Q.regime({size:2000,above20:70,above60:65,green:70},2).state,'待核验');
+        for(const title of ['关于公司非公开发行公司债券获批的公告','关于出售资产事项获批的公告']){
+          r.priorNews=[{...a,title,time:'2026-12-28 16:00:00'}];
+          assert.equal(Q.run(s).pools.event.length,0);
+        }
+        r.priorNews[0].title='关于获得药品注册证的公告';
+        assert.equal(Q.run(s).pools.event.length,1);"""
+        subprocess.run(['node','-e',script],input=json.dumps(fixture()),text=True,check=True)
+
+    def test_locked_marks(self):
+        # 30 gains and 10 locked losses, across ten different signal dates.
+        group=[(str(day),*outcome([[10,10,10.2 if i<3 else 9,11,9]]),0,0)
+               for day in range(10) for i in range(4)]
+        a=summarize(group,5,[])
+        self.assertEqual((a['n'],a['priced'],a['win'],a['markedWin']),(30,40,100,75))
+        self.assertAlmostEqual(a['markedMean'],-1.2)
+        self.assertEqual(a['states']['跌停难退出'],10)
+        self.assertNotIn('markedMean',summarize(group[:20],5,[]))
+
+    def test_concept_cache(self):
+        from unittest.mock import patch
+        from quant_info import enrich
+        import datetime as dt
+        day='2026-12-29'
+        prices={(dt.date.fromisoformat(day)-dt.timedelta(days=j)).isoformat():10 for j in reversed(range(61))}
+        prev={'date':day,'rows':[dict(code='600001',boardDate='2026-12-08',industry='旧行业')]}
+        with patch('quant_market.now',return_value=datetime(2026,12,29,19,tzinfo=CN)),patch('quant_info.boards') as fetch:
+            fetch.return_value={'600001':dict(industry='新行业')}
+            snap=fixture()
+            enrich(Mock(),snap,prev,prices)
+            self.assertEqual(snap['rows'][0]['industry'],'新行业')
+            self.assertEqual(snap['rows'][0]['boardDate'],day)
+            fetch.side_effect=OSError('unavailable')
+            snap=fixture()
+            enrich(Mock(),snap,prev,prices)
+            self.assertEqual(snap['rows'][0]['boardDate'],'2026-12-08')
+
     def test_forecast(self):
         mock=Mock()
         mock.fetch.return_value={'result':dict(count=1,pages=1,data=[dict(
@@ -110,7 +159,7 @@ class Strategies(unittest.TestCase):
         with TemporaryDirectory() as d:
             root=Path(d)
             cal=[snap['date']]
-            for change,clock in [({'partial':True},stamp),({},stamp+timedelta(days=1)),({},stamp-timedelta(hours=1))]:
+            for change,clock in [({'watch':{}},stamp),({'partial':True},stamp),({},stamp+timedelta(days=1)),({},stamp-timedelta(hours=1))]:
                 record(dict(snap,**change),clock,root,cal)
                 self.assertFalse((root/'strategies').exists())
             record(snap,stamp,root,cal)

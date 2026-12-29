@@ -317,7 +317,7 @@ def check_partial(obj):
 
 
 def changed(previous,result):
-    for key in ('stats','partial','rechecked','breadth','roster','announcements','riskChecked','riskBlocked','forecastCount','watch'):
+    for key in ('stats','partial','rechecked','breadth','roster','announcements','riskChecked','riskBlocked','forecastCount','watch','rulesDigest','documents','updates'):
         if previous.get(key)!=result.get(key):
             return True
     for key in ('nonpositive','checked'):
@@ -449,6 +449,7 @@ def scan():
         save(OUT/'marks.json',obs)
     from quant_evidence import evidence
     supplement=evidence(source,result,STORE,{**existing,**marks},obs['sessions'],previous)
+    result['rulesDigest']=hashlib.sha256(Path('data/quant/strategy.js').read_bytes()).hexdigest()
     result['updated']=now().isoformat(timespec='seconds')
     save(OUT/'evidence.json',supplement)
     if previous and len(result['checked'])<len(previous['checked']):
@@ -462,6 +463,8 @@ def scan():
 
 def publish():
     obj=json.loads((OUT/'day.json').read_text())
+    if obj.get('rulesDigest') and obj['rulesDigest']!=hashlib.sha256(Path('data/quant/strategy.js').read_bytes()).hexdigest():
+        raise ValueError('策略已经变更，等待新版本重新采集')
     check_partial(obj)
     day=obj['date']
     dates=sorted([p.stem for p in STORE.glob('????-??-??.json')],reverse=True)

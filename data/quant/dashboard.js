@@ -40,13 +40,20 @@ async function load(wanted){
     if(data.schema!==1||data.date!==day||!data.rows?.length||!!data.partial!==(day===preview))throw Error('日期与快照暂时不一致，请刷新重试');
     snap=data;result=Q.run(data);historyMode=day!==all[0];
     book=I.makeBook(snap,Q.visible);drivers=I.collectDrivers(snap,boards);reports=new Map();
-    delayed=!historyMode&&(latest?.date>day||stamp?.date>day||!stamp);
-    if(delayed)msg('选股数据与最新收盘状态尚未同步。以下仅展示所选日期的研究记录。');
+    // A dated close stays usable through next morning. After 15:00 China time,
+    // present older closes as archives without making a holiday assumption.
+    delayed=!historyMode&&(latest?.date>day||!stamp||stamp.date!==day||stamp.updated!==snap.updated||
+      !!stamp.partial!==!!snap.partial||new Date(Date.now()-7*3600000).toISOString().slice(0,10)>day);
+    if(delayed){
+      result.gates.unshift('存档回看，须确认交易日与快照时间');
+      for(const pool of Object.values(result.pools))for(const v of pool)v.ready=false;
+    }
+    if(delayed)msg('最近收盘快照已超过次日下午三点或版本未同步，当前仅供回看。');
     const keys=[...new Set([...result.m.order,...Q.ids])];
     choice=keys.find(k=>done(result.pools[k]).length)||keys.find(k=>confirmed(result.pools[k]).length)||keys.find(k=>result.pools[k].length)||keys[0];
     $('status').textContent=day+' 收盘 · '+(historyMode?'历史回看 · ':snap.partial?'部分预览 · ':'正式快照 · ')+snap.updated.slice(0,16).replace('T',' ')+' 更新';
     $('board').hidden=false;
-    overview();noticeBanner();select(choice);
+    overview();noticeBanner();select(choice);validation();
   }catch(e){if(seq===token){$('status').textContent='数据暂不可用';msg(e.message+'。请尝试刷新或选择其他已有日期。');}}
   finally{if(seq===token){$('refresh').disabled=false;$('dates').disabled=!$('dates').options[0]?.value?.match(/^\d{4}/);}}
 }
@@ -93,7 +100,12 @@ function render(){
   const sort=v=>({r:v.plan.r,strength:v.r.research.excess20,vol:v.r.mult})[key]??-Infinity;
   if(key!=='default')filtered.sort((a,b)=>sort(b)-sort(a));
   $('summary').innerHTML='<b>'+label(choice)+'</b>　'+confirmed(a).length+' 条满足策略条件，'+done(a).length+' 条进入条件候选。'+(key==='default'?'优先显示已确认阶段，再按'+Q.specs[choice][3]+'排序。':'已切换池内排序。')+
-    (choice==='growth'?'同财年预测可比 '+(snap.comparableCount||0)+' 只。':'')+'点击行查看依据与试算。';
+    (choice==='growth'?'同财年预测可比 '+(snap.comparableCount||0)+' 只。':'')+(choice==='event'&&!snap.priorDate?'缺前一交易日快照，暂不能确认事件响应。':'')+
+    '点击行查看依据与试算。';
+  const limited={};
+  for(const v of confirmed(a))for(const why of new Set(v.block))limited[why]=(limited[why]||0)+1;
+  const blocks=Object.entries(limited).sort((a,b)=>b[1]-a[1]);
+  if(blocks.length)$('summary').innerHTML+='<br>达标后受限（可重叠）　'+blocks.map(([why,num])=>esc(why)+' '+num+' 条').join(' · ');
   $('rows').innerHTML=filtered.slice(page*size,(page+1)*size).map((v,i)=>{
     const r=v.r,z=v.plan,a=reasons(v),name=esc(r.name);
     const t=(r.themes||[]).slice(0,2).join(' / ')||'—';
@@ -242,7 +254,7 @@ function detail(v){
   const news=[...(r.priorNews||[]),...(r.news||[])].filter(a=>Q.visible(a,snap.date,snap.updated)&&!shown.has(a.ref));
   drawer(r.name+'　'+r.code,'<div class="pair"><b>'+snap.date+' 收盘　'+n(r.price)+' 元</b><span class="'+tone(r.pct)+'">'+pct(r.pct)+'</span></div>'+
     '<p>'+esc([r.industry,...(r.themes||[]).slice(0,5)].filter(Boolean).join(' · '))+'</p>'+spark(r.closes,true)+
-    '<p class="muted">历史日线取自'+provider(r)+' · 名单来源 '+esc(snap.roster?.[r.code[0]]||'未记录')+'</p>'+
+    '<p class="muted">行业概念采集日 '+esc(r.boardDate||'未知')+' · 历史日线取自'+provider(r)+' · 名单来源 '+esc(snap.roster?.[r.code[0]]||'未记录')+'</p>'+
     insightSection(r)+
     '<h3>'+label(v.id)+'　<span class="flag">'+stage(v)+'</span></h3><p>'+esc(v.why.join(' · '))+'</p>'+
     '<div class="note">'+esc(reasons(v).join(' · ')||'需在下一交易日开盘核实价格、可交易状态和新增公告。')+'</div>'+
@@ -296,11 +308,13 @@ function download(title,header,rows){
 function validation(){
   const period=Number($('period').value),kind=$('kind').value,skips={};
   $('evidence').textContent=!stats?'验证档案暂不可用，未展示收益数据。':stats.dates.length?'独立前瞻记录截至 '+stats.asOf+'，窗口内共 '+stats.dates.length+' 个冻结日。至少 30 条有效记录和 10 个信号日才显示收益，超额单位为百分点。':'等待首批正式信号冻结。新版单独积累样本，未达到展示门槛时显示“—”。';
+  if(stats?.dates?.length)$('evidence').textContent+=' 冻结信号按当时快照留存，后续盘后更新、达标和候选数量可能不同。';
+  if(historyMode&&stats)$('evidence').textContent+=' 验证表使用全局最新记录，不随回看日期改变。';
   $('stats').innerHTML=Q.ids.map(k=>{
     const r=stats?.rows.find(x=>x.period===period&&x.kind===kind&&x.id===k)||{};
     for(const [name,c] of Object.entries(r.states||{}))skips[name]=(skips[name]||0)+c;
     const total=stats?(stats[kind==='entry'?'planned':'counts'][k]||0):'—';
-    return '<tr>'+[label(k),total,stats?(r.n||0)+' / '+(r.total||0):'—',r.days??'—',pct(r.win),pct(r.median),n(r.excess),n(r.relative),pct(r.worst),n(r.recent)].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>';
+    return '<tr>'+[label(k),total,stats?(r.n||0)+' / '+(r.total||0):'—',r.days??'—',pct(r.win),pct(r.mean),pct(r.markedWin),pct(r.markedMean),pct(r.median),n(r.excess),n(r.relative),pct(r.worst),n(r.recent)].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>';
   }).join('');
   $('excluded').textContent=Object.entries(skips).map(([k,v])=>k+' '+v+' 条').join(' · ')||'暂无可核实的到期记录。';
 }
