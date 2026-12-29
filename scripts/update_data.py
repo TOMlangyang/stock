@@ -180,6 +180,18 @@ def atomic_json(path, data):
     temp.replace(path)
 
 
+def completed_snapshot(prior, day):
+    return (prior.get('date') == day.isoformat() and prior.get('status') == 'verified'
+            and prior.get('final_refresh') is True
+            and all(isinstance(prior.get('stocks', {}).get(k),list)
+                    and len(prior['stocks'][k])==prior.get('summary',{}).get(k)
+                    for k in ('up','down','broken')))
+
+
+def signatures(rows):
+    return sorted((x['code'],x['name'],x['price'],x['streak']) for x in rows)
+
+
 def run():
     logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s')
     import akshare as ak
@@ -208,6 +220,18 @@ def run():
     previous = None
     if not os.environ.get('TRADE_DATE'):
         previous = max((d for d in tradable_dates if d < day), default=None)
+    prior_path = DATA/'history'/f'{day}.json'
+    prior = {}
+    if prior_path.exists():
+        try:
+            prior = json.loads(prior_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            prior = {}
+    if prior.get('status')!='verified' or prior.get('date')!=day.isoformat():
+        prior = {}
+    if day < now.date() and completed_snapshot(prior,day):
+        LOG.info('保留已归档收盘池 %s，不重复采集历史行情',day)
+        return
     from concurrent.futures import ThreadPoolExecutor
     stamp = day.strftime('%Y%m%d')
     # 主要来源全部成功后才入库，杜绝只抓到一部分就发布。
@@ -232,17 +256,12 @@ def run():
     if not ups:
         raise RuntimeError('过滤后涨停池为空，可能是接口故障：不覆盖既有数据')
     # Retries may add evidence, but never discard earlier verified same-day fields.
-    prior_path = DATA/'history'/f'{day}.json'
-    prior = {}
-    if prior_path.exists():
-        try:
-            prior = json.loads(prior_path.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            prior = {}
-    if prior.get('status')!='verified' or prior.get('date')!=day.isoformat():
-        prior = {}
     if broken_df is None and prior.get('summary',{}).get('broken') is not None:
         raise RuntimeError('本次缺少炸板池，不覆盖已有完整同日数据')
+    if completed_snapshot(prior, day):
+        for kind, rows in [('up',ups),('down',downs),('broken',broken)]:
+            if signatures(prior['stocks'][kind]) != signatures(rows):
+                raise RuntimeError(f'{day} {kind} 与已归档终版冲突，保留原数据，需独立复核')
     final_refresh = day < now.date() or now.time() >= time(15,40)
     if final_refresh:
         enrich_reasons(ups, day)
