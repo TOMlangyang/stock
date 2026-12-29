@@ -24,6 +24,29 @@ def fixture():
 
 
 class Strategies(unittest.TestCase):
+    def test_moving_announcements(self):
+        from quant_news import add_news
+        def page(size,ids):
+            entries=[dict(art_code=f'AN20261229{i:08d}',notice_date='2026-12-29',
+                         display_time='2026-12-29 16:00:00',codes=[dict(stock_code='600001')],
+                         title='立案公告' if i==0 else '普通公告') for i in ids]
+            return {'data':dict(total_hits=size,list=entries)}
+        clock=datetime(2026,12,29,17,tzinfo=CN)
+        source=Mock()
+        s=fixture()
+        source.fetch.side_effect=[page(101,range(1,101)),page(102,[100,101]),page(102,range(100))]
+        add_news(source,s,clock)
+        self.assertEqual(s['announcements'],dict(read=102,total=102,complete=True))
+        self.assertEqual(s['riskCodes'],['600001'])
+        # A duplicate instead of the last document cannot satisfy the gate.
+        source.fetch.side_effect=[page(101,range(1,101)),page(101,[100]),page(101,range(1,101))]
+        add_news(source,s,clock)
+        self.assertFalse(s['announcements']['complete'])
+        self.assertEqual(s['announcements']['read'],100)
+        source.fetch.side_effect=[page(101,range(1,101)),page(100,[])]
+        add_news(source,s,clock)
+        self.assertFalse(s['announcements']['complete'])
+
     def test_engine(self):
         js="""const Q=require('./data/quant/strategy.js'),assert=require('assert');
         const s=JSON.parse(require('fs').readFileSync(0,'utf8')),r=s.rows[0];

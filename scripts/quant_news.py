@@ -39,31 +39,54 @@ def add_news(source,result,clock,previous=None):
         if previous.get('date')==day:
             for a in r.get('news',[]):
                 seen.setdefault(r['code'],{})[a['ref']]=a
-    count=0
+    refs=set()
     done=False
     total=None
+    def read(page):
+        nonlocal total
+        data=source.fetch(URL.format(page,day,day))['data']
+        total=int(data['total_hits'])
+        items=data['list']
+        if total<0 or not isinstance(items,list) or len(items)>100:
+            raise ValueError('公告分页格式异常')
+        for code,item in parse(items,day,clock):
+            seen.setdefault(code,{})[item['ref']]=item
+        ids=[a.get('art_code') for a in items]
+        if any(not isinstance(v,str) or not re.fullmatch(r'AN[0-9]{12,28}',v) for v in ids):
+            raise ValueError('公告编号缺失')
+        refs.update(ids)
+        if len(ids)!=len(set(ids)):
+            raise ValueError('页内公告重复')
+        return ids
     try:
-        refs=set()
-        for i in range(1,61):
-            data=source.fetch(URL.format(i,day,day))['data']
-            size=int(data['total_hits'])
-            if total is not None and total!=size:
-                break
-            total=size
-            items=data['list']
-            refs.update(a.get('art_code') for a in items if a.get('art_code'))
-            for code,item in parse(items,day,clock):
-                seen.setdefault(code,{})[item['ref']]=item
-            count+=len(items)
-            if count>=total:
-                done=count==len(refs)==total
-                break
-            if not items:
-                break
+        # New disclosures can shift an already read page down one position.
+        # Count unique document IDs, then reconcile newly inserted head entries.
+        head=read(1)
+        initial=total
+        if not head or total>6000:
+            raise ValueError('公告为空或超出分页范围')
+        i=1
+        while i*100<total and i<60:
+            last=total
+            i+=1
+            if not read(i) or total<last:
+                raise ValueError('公告分页缺失或总数回退')
+        if total!=initial or len(refs)!=total:
+            last=total
+            fresh=read(1)
+            if not fresh or total<last or head[0] not in fresh:
+                raise ValueError('公告首页变动过大')
+            shift=fresh.index(head[0])
+            if shift!=total-initial or fresh[shift:]!=head[:len(fresh)-shift]:
+                raise ValueError('公告排序已变更')
+        done=len(refs)==total and total>0
+        if not done:
+            print('公告编号未齐',len(refs),total)
     except (HTTPException,OSError,ValueError,RuntimeError,KeyError,TypeError,AttributeError,IndexError,OverflowError) as e:
         print('公告待补',type(e).__name__)
     result['riskCodes']=sorted(k for k,items in seen.items() if any(a['risk'] for a in items.values()))
     for row in result['rows']:
         if row['code'] in seen:
             row['news']=sorted(seen[row['code']].values(),key=lambda a:(a['risk'],a['time']),reverse=True)
-    result['announcements']=dict(read=count,total=total,complete=done)
+    result['announcements']=dict(read=len(refs),total=total,complete=done)
+    print('公告分页核验',result['announcements'])
