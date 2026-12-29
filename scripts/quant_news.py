@@ -6,8 +6,8 @@ from quant_market import CN,main_board
 
 URL=('https://np-anotice-stock.eastmoney.com/api/security/ann?sr=-1&page_size=100'
      '&page_index={}&ann_type=A&begin_time={}&end_time={}')
-RISK=r'立案|行政处罚|违规担保|重大诉讼|退市风险|债务逾期|被实施风险警示|终止上市'
-EVENT=r'中标|重大合同|签订.*合同|获得.*批准|药品注册|投产|产能|价格调整|业绩预告|业绩快报|投资建设|重组|增持|减持|回购|股权激励|收购|订单|战略合作|终止|澄清|风险提示'
+RISK=r'立案|行政处罚|违规担保|重大诉讼|退市风险|债务逾期|风险警示|终止上市|重大违法|停牌公告|非经营性资金占用|公开谴责|纪律处分'
+EVENT=r'中标|重大合同|签[订署].*合同|取得.*注册证|获得.*批准|获批|通过.*一致性评价|药品注册|投产|产能|价格调整|业绩预告|业绩快报|投资建设|重组|增持|减持|回购|股权激励|收购|订单|战略合作|终止|澄清|风险提示|撤回|更正|取消'
 
 
 def parse(items,day,clock):
@@ -43,21 +43,27 @@ def add_news(source,result,clock,previous=None):
     done=False
     total=None
     try:
-        for i in range(1,21):
+        refs=set()
+        for i in range(1,61):
             data=source.fetch(URL.format(i,day,day))['data']
-            total=int(data['total_hits'])
+            size=int(data['total_hits'])
+            if total is not None and total!=size:
+                break
+            total=size
             items=data['list']
+            refs.update(a.get('art_code') for a in items if a.get('art_code'))
             for code,item in parse(items,day,clock):
                 seen.setdefault(code,{})[item['ref']]=item
             count+=len(items)
             if count>=total:
-                done=True
+                done=count==len(refs)==total
                 break
             if not items:
                 break
     except (HTTPException,OSError,ValueError,RuntimeError,KeyError,TypeError,AttributeError,IndexError,OverflowError) as e:
         print('公告待补',type(e).__name__)
+    result['riskCodes']=sorted(k for k,items in seen.items() if any(a['risk'] for a in items.values()))
     for row in result['rows']:
         if row['code'] in seen:
-            row['news']=sorted(seen[row['code']].values(),key=lambda a:(a['risk'],a['time']),reverse=True)[:4]
+            row['news']=sorted(seen[row['code']].values(),key=lambda a:(a['risk'],a['time']),reverse=True)
     result['announcements']=dict(read=count,total=total,complete=done)

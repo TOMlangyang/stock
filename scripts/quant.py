@@ -317,7 +317,7 @@ def check_partial(obj):
 
 
 def changed(previous,result):
-    for key in ('stats','partial','rechecked','breadth','roster','announcements'):
+    for key in ('stats','partial','rechecked','breadth','roster','announcements','riskChecked','riskBlocked','forecastCount'):
         if previous.get(key)!=result.get(key):
             return True
     for key in ('nonpositive','checked'):
@@ -380,7 +380,8 @@ def scan():
     # Recheck once after 16:31, even if an intermediate retry was delayed.
     refresh=bool(previous and (day<clock.date().isoformat() or clock.strftime('%H:%M')>='16:31')
                  and not previous.get('rechecked'))
-    if (previous and not refresh and not previous['unknown'] and scheduled
+    if (previous and not refresh and not previous['unknown'] and scheduled and previous.get('riskChecked')
+            and previous.get('forecastCount',0)>0
             and previous.get('breadth',{}).get('up') is not None
             and all(r.get('industry') and 'base' in r.get('research',{}) and r.get('finance') and (r['research'].get('sample',0)<=60 or 'excess60' in r['research'])
                     for r in previous['rows'])):
@@ -439,9 +440,13 @@ def scan():
     obs=capture(source,names,day)
     marks=obs['marks']
     new_mark=any(existing.get(k)!=v for k,v in marks.items())
+    obs['sessions']=sorted(wide or prices or {})[-125:]
     if marks:
-        obs['sessions']=sorted(wide or prices or {})[-125:]
         save(OUT/'marks.json',obs)
+    from quant_evidence import evidence
+    supplement=evidence(source,result,STORE,{**existing,**marks},obs['sessions'],previous)
+    result['updated']=now().isoformat(timespec='seconds')
+    save(OUT/'evidence.json',supplement)
     if previous and len(result['checked'])<len(previous['checked']):
         raise ValueError('同日核验范围缩小，保留原快照')
     if previous and not refresh and not new_mark and not changed(previous,result):
@@ -500,11 +505,18 @@ if __name__=='__main__':
         publish_marks()
         from quant_forward import freeze,track
         obj=json.loads((OUT/'day.json').read_text())
+        evidence_path=OUT/'evidence.json'
+        if evidence_path.exists():
+            d=json.loads(evidence_path.read_text())
+            if d['date']==obj['date']:
+                save(STORE/'evidence'/(d['date']+'.json'),d)
         save(STORE.parent/'stamp.json',dict(date=obj['date'],updated=obj['updated'],partial=bool(obj.get('partial')),pending=len(obj['unknown'])))
         freeze(obj,now(),STORE,os.getenv('GITHUB_RUN_ID','local'))
         if (OUT/'marks.json').exists():
             calendar=json.loads((OUT/'marks.json').read_text()).get('sessions',[])
             if calendar and calendar[-1]==obj['date']:
                 track(STORE,calendar)
+                from quant_validation import record
+                record(obj,now(),STORE,calendar)
     else:
         scan()

@@ -92,6 +92,8 @@ def market_context(source,day):
     if (len(prices)<61 or len(prices)!=len(data) or list(prices)!=sorted(prices)
             or data[-1][0]!=day or not all(math.isfinite(x) and x>0 for x in prices.values())):
         raise ValueError('基准日期或价格异常')
+    source.hs300={r[0]:[float(r[1]),float(r[2])] for r in data
+                  if math.isfinite(float(r[1])) and float(r[1])>0}
     return prices
 
 

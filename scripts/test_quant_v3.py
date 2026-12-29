@@ -8,6 +8,7 @@ from quant_forward import freeze
 from quant_news import parse,CN
 from quant_signals import structure
 from quant_compare import corr
+from test_quant_v4 import Strategies  # include the shared engine tests in the existing workflow
 
 
 class ResearchTest(unittest.TestCase):

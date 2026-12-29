@@ -80,7 +80,12 @@ def trend(records,day,period):
         if None not in (cash,loan) and loan>cash:
             tags.append('货币资金低于短期借款')
             flag=2
+    margin=None
+    if None not in (rev[0],rev[4],p[0],p[4]) and min(rev[0],rev[4])>0:
+        margin=100*(p[0]/rev[0]-p[4]/rev[4])
     return clean(dict(tags=tags,risk='高' if flag==2 else '待核验' if not complete or financial else '中' if flag else '低',
+                profitYoY=(p[0]-p[4])/1e8 if None not in (p[0],p[4]) else None,
+                marginDelta=margin,
                 group=industry,profit=rolling(p),cash=rolling(cf),debt=debt,
                 quarter=p[0]/1e8 if p[0] is not None else None,complete=complete))
 
@@ -92,7 +97,7 @@ def reports(source,rows,previous,day):
         prior=old.get(r['code'],{})
         if prior.get('finance') and prior.get('period')==r['period'] and prior.get('notice')==r.get('notice'):
             r['finance']=prior['finance']
-        if not r.get('finance',{}).get('complete'):
+        if not r.get('finance',{}).get('complete') or 'marginDelta' not in r['finance']:
             pending.append(r)
     from concurrent.futures import ThreadPoolExecutor
     def read(pair):
