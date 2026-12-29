@@ -1,0 +1,43 @@
+name: 主板条件候选盘中核验
+on:
+  schedule:
+    # UTC. The script checks actual China time and the last two index sessions.
+    - cron: '25,30,35,50 1 * * 1-5'
+    - cron: '10,30,50 2,5,6 * * 1-5'
+    - cron: '10,25 3 * * 1-5'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/monitor.yml'
+      - 'scripts/market_watch.py'
+permissions:
+  contents: read
+concurrency:
+  group: intraday-observations
+  cancel-in-progress: false
+jobs:
+  monitor:
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: python3 -m unittest discover -s scripts -p 'test_market_watch.py'
+      - id: quote
+        run: python3 scripts/market_watch.py
+      - if: steps.quote.outputs.fresh == 'yes'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          mv monitor.json data/quant/monitor.json
+          git add data/quant/monitor.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'data: snapshot prior close candidate checks'
+            git pull --rebase origin main
+            git push
+          fi

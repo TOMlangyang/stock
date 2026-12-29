@@ -11,6 +11,7 @@ from quant_compare import corr
 from test_quant_v4 import Strategies  # include the shared engine tests in the existing workflow
 from test_documents import Disclosures
 from test_quant_book import Book
+from test_market_watch import Monitor
 
 
 class ResearchTest(unittest.TestCase):
