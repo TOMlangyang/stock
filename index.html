@@ -191,6 +191,9 @@ table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:left}the
 #panorama .conditions p+p b{color:#aa5059}
 #panorama .briefhead small{font-size:12px}
 @media(max-width:650px){#panorama .conditions{display:block}.reviewTabs button{font-size:13px}.reviewTabs button:last-child{font-size:12px}#panorama .item{padding:10px 0}#panorama .briefhead{flex-wrap:wrap}}
+#sync{font-size:13px;color:#466465;line-height:1.7;margin:-4px 0 13px;overflow-wrap:anywhere}
+#sync.delayed{color:#90531f}
+#sync:empty{display:none}
 </style>
 </head>
 <body>
@@ -200,7 +203,7 @@ table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:left}the
     
     <button class="nav-item active" onclick="document.getElementById('overview').scrollIntoView()"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg><span>市场总览</span></button>
     <button class="nav-item" onclick="document.getElementById('panorama').scrollIntoView()"><svg viewBox="0 0 24 24"><path d="M4 3h16v18H4zM8 8h8M8 12h8M8 16h5"/></svg><span>全景复盘</span></button>
-    <button class="nav-item" title="量化选股" onclick="location.href='data/quant/?v=33'"><svg viewBox="0 0 24 24"><path d="M3 4h18l-7 8v7l-4 2v-9z"/></svg><span>量化选股</span></button>
+    <button class="nav-item" title="量化选股" onclick="location.href='data/quant/?v=34'"><svg viewBox="0 0 24 24"><path d="M3 4h18l-7 8v7l-4 2v-9z"/></svg><span>量化选股</span></button>
     <button class="nav-item" onclick="jump('up')"><svg viewBox="0 0 24 24"><path d="m4 17 6-6 4 4 6-9"/><path d="M14 6h6v6"/></svg><span>涨停梯队</span></button>
     <button class="nav-item" onclick="jump('down')"><svg viewBox="0 0 24 24"><path d="m4 7 6 6 4-4 6 9"/><path d="M14 18h6v-6"/></svg><span>跌停风险</span></button>
     <button class="nav-item" onclick="jump('broken')"><svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20"/><path d="m5 5 14 14"/></svg><span>炸板观察</span></button>
@@ -209,8 +212,9 @@ table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:left}the
     <div class="side-bottom"><div class="scope-note"><strong><span class="dot"></span>仅沪深主板普通A股</strong></div></div>
   </aside>
   <main>
-    <header class="topbar" id="overview"><div><h1 class="main-title">沪深主板涨跌停</h1></div><div class="top-controls"><a class="btn main" style="text-decoration:none" href="data/quant/?v=33">量化选股 ↗</a><input type="date" id="historyDate" aria-label="查询已归档日期" title="按年月日查询历史数据"><button class="btn" id="historyLookup">查找历史</button><button class="btn" id="exportBtn">⇩ 导出表格</button><button class="btn main" id="refreshBtn">↻ 刷新数据</button></div></header>
+    <header class="topbar" id="overview"><div><h1 class="main-title">沪深主板涨跌停</h1></div><div class="top-controls"><a class="btn main" style="text-decoration:none" href="data/quant/?v=34">量化选股 ↗</a><input type="date" id="historyDate" aria-label="查询已归档日期" title="按年月日查询历史数据"><button class="btn" id="historyLookup">查找历史</button><button class="btn" id="exportBtn">⇩ 导出表格</button><button class="btn main" id="refreshBtn">↻ 刷新数据</button></div></header>
     <div id="notice" class="notice demo"><span>◉</span><span id="noticeText">正在读取数据……</span><span id="dataTime" class="meta-right"></span></div>
+    <div id="sync" role="status"></div>
     <section class="kpis">
       <div class="kpi"><div class="head">收盘涨停<b style="color:var(--red)">↗</b></div><div class="value red" id="upCount">—</div></div>
       <div class="kpi"><div class="head">收盘跌停<b style="color:var(--green)">↘</b></div><div class="value green" id="downCount">—</div></div>
@@ -252,6 +256,35 @@ function renderNotice(){
  setContent('sources','东方财富行情池 · 按代码和名称筛选，未逐笔核验封单及交易资格。策略由收盘数据生成，仅供观察。');
 }
 let report=null, reportPage=0;
+let quantStamp=null,loadingReport=null,reportState='读取中',lastPoll=0;
+function validMarket(obj){
+ return obj?.schema_version===1&&obj.status==='verified'&&/^\d{4}-\d\d-\d\d$/.test(obj.date)&&obj.date<=beijingToday()&&
+   ['up','down','broken'].every(k=>Array.isArray(obj.stocks?.[k])&&(obj.stocks[k].length===obj.summary?.[k]||(k==='broken'&&obj.summary?.broken==null&&!obj.stocks[k].length)))&&obj.summary.up>0
+}
+function statusLine(){
+ const el=$('sync');
+ if(DATA.status!=='verified'){el.textContent='';return}
+ const today=beijingToday(),latest=selectedArchive==='latest',day=DATA.date;
+ const now=new Date(Date.now()+8*3600000);
+ const waiting=latest&&day<today&&now.getUTCHours()*60+now.getUTCMinutes()>=901&&now.getUTCDay()%6!==0;
+ const segments=[report?.date===day?'全景复盘 '+report.time:'全景复盘'+reportState];
+ if(latest){
+  segments.push(quantStamp?'量化 '+quantStamp.date.slice(5)+(quantStamp.partial?'（部分）':quantStamp.date<day?'（待更新）':''):'量化日期待核实');
+  if(waiting)segments.unshift('暂无今日收盘数据');
+ }
+ el.textContent=segments.join('　·　');
+ el.classList.toggle('delayed',waiting||!!(latest&&quantStamp&&quantStamp.date<day));
+}
+async function getStamp(){
+ try{
+  const res=await fetch('data/quant/stamp.json?v='+Date.now(),{cache:'no-store'});
+  if(!res.ok)return;
+  const next=await res.json();
+  if(/^\d{4}-\d\d-\d\d$/.test(next.date)&&(!quantStamp||next.date>=quantStamp.date))quantStamp=next;
+ }catch{}
+ statusLine()
+}
+
 function showReport(){
  const box=$('panorama'),r=report;
  if(!r||r.date!==DATA.date)return;
@@ -290,13 +323,17 @@ $('panorama').addEventListener('click',e=>{
  else if(b.dataset.page!=null){reportPage=Number(b.dataset.page);showReport()}
  else if(b.dataset.retry)loadReview(DATA);
 });
-async function loadReview(snapshot){
+async function loadReview(snapshot,quiet=false){
  const day=snapshot.date,box=$('panorama');
- report=null;reportPage=0;box.textContent='正在读取全景复盘…';
+ loadingReport=snapshot;
+ if(!quiet){report=null;reportPage=0;reportState='读取中';box.textContent='正在读取全景复盘…';statusLine()}
  try{
   const res=await fetch('data/reviews/'+encodeURIComponent(day)+'.json?v='+Date.now(),{cache:'no-store'});
   if(snapshot!==DATA)return;
-  if(res.status===404){box.textContent=day+' 暂无定时复盘，以下为收盘数据简评。';return}
+  if(res.status===404){
+   reportState=day===beijingToday()?'待发布':'未归档';
+   box.textContent=day===beijingToday()?'收盘数据已到，全景复盘发布后自动显示。':'该日未归档全景复盘，以下为行情简评。';return
+  }
   if(!res.ok)throw Error();
   const obj=await res.json();
   if(snapshot!==DATA)return;
@@ -304,8 +341,8 @@ async function loadReview(snapshot){
   report=obj;showReport();review();
  }catch(e){
   if(snapshot!==DATA)return;
-  report=null;box.innerHTML='全景复盘加载失败 <button class="issuer" data-retry="1">重试</button>';review();
- }
+  report=null;reportState='加载失败';box.innerHTML='全景复盘加载失败 <button class="issuer" data-retry="1">重试</button>';review();
+ }finally{if(loadingReport===snapshot)loadingReport=null;if(snapshot===DATA)statusLine()}
 }
 
 function review(){
@@ -407,8 +444,10 @@ async function loadData(force=false,archive='latest'){
    if(!res.ok)throw Error(res.status===404&&!latest?archive+' 暂无收盘数据，请选择其他已归档交易日。':'行情加载失败，请稍后重试。');
    const obj=await res.json();
    if(id!==ticket)return;
-   if(obj.status!=='verified'||obj.schema_version!==1||!obj.stocks?.up||!obj.summary||(!latest&&obj.date!==archive))throw Error('行情尚未就绪，请稍后重试。');
-   DATA=obj;loadReview(obj);selectedArchive=archive;date.value=obj.date;STATE.page=1;STATE.stage=STATE.sector='all';render();
+   if(!validMarket(obj)||(!latest&&obj.date!==archive))throw Error('行情尚未就绪，请稍后重试。');
+   if(latest&&selectedArchive==='latest'&&DATA.status==='verified'&&obj.date<DATA.date)throw Error('服务返回旧快照，已保留当前行情。');
+   DATA=obj;selectedArchive=archive;date.value=obj.date;STATE.page=1;STATE.stage=STATE.sector='all';
+   const loading=loadReview(obj);render();await loading;
  }catch(e){
    if(id!==ticket)return;
    if(DATA.status==='verified')date.value=DATA.date;
@@ -429,25 +468,34 @@ $('stage').addEventListener('change',e=>{STATE.stage=e.target.value;STATE.page=1
 $('sector').addEventListener('change',e=>{STATE.sector=e.target.value;STATE.page=1;renderTable()});
 $('prev').addEventListener('click',()=>{STATE.page--;renderTable()});$('next').addEventListener('click',()=>{STATE.page++;renderTable()});
 $('exportBtn').addEventListener('click',downloadCSV);
-$('refreshBtn').addEventListener('click',async()=>{const b=$('refreshBtn');b.disabled=true;await Promise.all([loadData(true),loadHistory()]);b.disabled=false});
+$('refreshBtn').addEventListener('click',async()=>{const b=$('refreshBtn');b.disabled=true;await Promise.all([loadData(true),loadHistory(),getStamp()]);b.disabled=false});
 $('historyLookup').addEventListener('click',()=>loadData(true,$('historyDate').value));
 $('historyDate').value=beijingToday();
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawer()});
-render();loadData();loadHistory();
+render();loadData();loadHistory();getStamp();
 async function checkClose(){
- const hour=(new Date().getUTCHours()+8)%24;
- if(document.hidden||hour<15||selectedArchive!=='latest'||document.querySelector('dialog[open]')||$('historyDate').value!==DATA.date)return;
+ if(document.hidden||selectedArchive!=='latest'||$('overlay').classList.contains('open'))return;
+ if(DATA.status==='verified'&&$('historyDate').value!==DATA.date)return;
+ if(Date.now()-lastPoll<15000)return;
+ lastPoll=Date.now();
+ const before=DATA,id=ticket;
+ getStamp();
  try{
   const r=await fetch('data/latest.json?v='+Date.now(),{cache:'no-store'});
-  if(!r.ok)return;
+  if(!r.ok)throw Error();
   const d=await r.json();
-  if(d.status==='verified'&&selectedArchive==='latest'&&$('historyDate').value===DATA.date&&d.updated_at>DATA.updated_at&&d.date>=DATA.date){
-    DATA=d;$('historyDate').value=d.date;loadReview(d);render();loadHistory();
-  }
- }catch{}
+  if(id!==ticket||before!==DATA||selectedArchive!=='latest'||!validMarket(d))return;
+  if(before.status!=='verified'||d.date>before.date||(d.date===before.date&&d.updated_at>before.updated_at)){
+    if(before.status==='verified'&&($('historyDate').value!==before.date||$('overlay').classList.contains('open')))return;
+    DATA=d;$('historyDate').value=d.date;STATE.page=1;loadReview(d);render();loadHistory();
+  }else if(!report&&loadingReport!==DATA)loadReview(DATA,true);
+ }catch{
+  if(id===ticket&&DATA.status==='verified')setContent('dataTime','连接异常 · 保留原数据');
+ }
 }
-setInterval(checkClose,60000);
+setInterval(checkClose,90000);
 document.addEventListener('visibilitychange',checkClose);
+window.addEventListener('pageshow',e=>{if(e.persisted)checkClose()});
 </script>
 </body>
 </html>

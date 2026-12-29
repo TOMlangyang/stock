@@ -6,17 +6,18 @@ on:
       start_date:
         description: '历史回补开始日期 YYYY-MM-DD'
         required: false
-        default: '2026-11-03'
+        default: ''
         type: string
       end_date:
         description: '历史回补结束日期 YYYY-MM-DD'
         required: false
-        default: '2026-11-18'
+        default: ''
         type: string
   push:
     branches: [main]
     paths:
       - 'index.html'
+      - 'ops/refresh.json'
       - 'data/reviews/*.json'
       - 'requirements.txt'
       - 'scripts/**'
@@ -45,6 +46,7 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
         with:
+          ref: main
           persist-credentials: true
       - name: 检查今日行情
         id: check
@@ -55,11 +57,13 @@ jobs:
           now = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
           p = Path('data/latest.json')
           d = json.loads(p.read_text()) if p.exists() else {}
-          done = d.get('date') == now.date().isoformat() and d.get('status') == 'verified' and d.get('summary',{}).get('broken') is not None
+          # A late cron can start after midnight. Never republish an older checkout.
+          cutoff = now.date() if now.hour*60 + now.minute >= 901 else now.date()-dt.timedelta(days=1)
+          done = d.get('date') == cutoff.isoformat() and d.get('status') == 'verified' and d.get('summary',{}).get('broken') is not None
           if os.getenv('GITHUB_EVENT_NAME') == 'push' and json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text()).get('head_commit',{}).get('message','').startswith('review:'):
               with open(os.environ['GITHUB_OUTPUT'],'a') as f:
                   print('publish_only=true',file=f)
-          if os.getenv('GITHUB_EVENT_NAME') == 'schedule' and done and d.get('final_refresh'):
+          if os.getenv('GITHUB_EVENT_NAME') == 'schedule' and done and d.get('final_refresh') and any(row.get('reason_level')=='market' for row in d.get('stocks',{}).get('up',[])):
               with open(os.environ['GITHUB_OUTPUT'],'a') as f:
                   print('skip=true',file=f)
           PYTHON
@@ -71,7 +75,7 @@ jobs:
           cache: 'pip'
       - name: 安装依赖
         if: steps.check.outputs.skip != 'true' && steps.check.outputs.publish_only != 'true'
-        run: pip install -r requirements.txt
+        run: pip install --disable-pip-version-check -r requirements.txt
       - name: 测试数据筛选逻辑
         if: steps.check.outputs.skip != 'true' && steps.check.outputs.publish_only != 'true'
         run: python scripts/test_update_data.py
@@ -79,7 +83,7 @@ jobs:
         if: steps.check.outputs.skip != 'true' && steps.check.outputs.publish_only != 'true'
         run: pip install levistock || echo "可选原因插件不可用，原因标记待核实"
       - name: 手工指定历史回补范围
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.start_date != '' && inputs.end_date != ''
         id: manual_backfill
         continue-on-error: true
         env:
@@ -122,6 +126,7 @@ jobs:
       - name: 生成网页目录
         if: steps.check.outputs.skip != 'true'
         run: |
+          git pull --ff-only origin main
           mkdir -p dist
           cp index.html dist/index.html
           cp -r data dist/data

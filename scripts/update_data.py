@@ -231,9 +231,27 @@ def run():
     broken = normalize(broken_df,'broken') if broken_df is not None else []
     if not ups:
         raise RuntimeError('过滤后涨停池为空，可能是接口故障：不覆盖既有数据')
+    # Retries may add evidence, but never discard earlier verified same-day fields.
+    prior_path = DATA/'history'/f'{day}.json'
+    prior = {}
+    if prior_path.exists():
+        try:
+            prior = json.loads(prior_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            prior = {}
+    if prior.get('status')!='verified' or prior.get('date')!=day.isoformat():
+        prior = {}
+    if broken_df is None and prior.get('summary',{}).get('broken') is not None:
+        raise RuntimeError('本次缺少炸板池，不覆盖已有完整同日数据')
     final_refresh = day < now.date() or now.time() >= time(15,40)
     if final_refresh:
         enrich_reasons(ups, day)
+    known = {x['code']:x for x in prior.get('stocks',{}).get('up',[])}
+    for row in ups:
+        old=known.get(row['code'],{})
+        if (row.get('reason_level')=='pending' and old.get('name')==row['name']
+                and old.get('reason_level') in ('official','market')):
+            row.update({k:old[k] for k in ('themes','sector','reason','reason_source','reason_level') if k in old})
     ups.sort(key=lambda x:(-x['streak'],x['first_time'] or '99:99', x['code']))
     downs.sort(key=lambda x:(-x['streak'],x['pct'],x['code']))
     industries = Counter(x['sector'] for x in ups)
@@ -264,6 +282,8 @@ def run():
                 summary['promoted'] = sum(x['code'] in first and x['streak']==2 for x in ups)
                 summary['prev_up'] = prev['summary']['up']
                 summary['prev_down'] = prev['summary']['down']
+    if all(prior.get(k)==v for k,v in payload.items() if k!='updated_at'):
+        payload['updated_at']=prior.get('updated_at') or payload['updated_at']
     # 先保存快照，再生成可选择的历史索引。
     atomic_json(DATA/'history'/f'{day.isoformat()}.json',payload)
     # 历史补录不得覆盖较新的主页面快照。

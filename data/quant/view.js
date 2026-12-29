@@ -238,7 +238,7 @@ function downloadCSV(){
 el('csv').onclick=downloadCSV;
 
 async function get(url){
- const res=await fetch(url,{cache:'no-store'});
+ const res=await fetch(url.includes('?')?url:url+'?v='+Date.now(),{cache:'no-store'});
  if(!res.ok)throw Error('数据尚未发布或暂时不可用');
  return res.json();
 }
@@ -249,9 +249,9 @@ async function load(requested){
  el('status').textContent='加载中…';el('coverage').textContent='';
  el('change').value='';el('message').textContent='量化模型数据接入...';recompute();
  try{
-   const [archive,preview]=await Promise.all([
+   const [archive,preview,latestClose]=await Promise.all([
      get('snapshots/index.json').catch(()=>[]),
-     get('snapshots/partial.json').catch(()=>null)
+     get('snapshots/partial.json').catch(()=>null),get('../latest.json').catch(()=>null)
    ]);
    const days=Array.isArray(archive)?[...archive]:[];
    const draft=preview?.partial===true && preview.schema===1 &&
@@ -288,6 +288,10 @@ async function load(requested){
    el('status').textContent=snap.partial
      ?day+' · 部分结果，尚未覆盖全市场 · 已核验 '+snap.checked.length+' 只，待查 '+snap.unknown.length+' 只'
      :day+' · 已核验 '+snap.checked.length+' 只 · 待核 '+snap.unknown.length+' 只 · '+(prior?'对比 '+prior.date:'暂无可比快照');
+   if(day===days[0]&&latestClose?.status==='verified'&&latestClose.date>day){
+     el('status').classList.add('partial');
+     el('status').textContent='收盘行情已到 '+latestClose.date+'，选股尚未同步。当前显示 '+el('status').textContent;
+   }
    const b=snap.breadth;
    if(b?.size){
      el('breadth').hidden=false;
@@ -368,14 +372,15 @@ async function study(){
 study();
 
 async function checkPublished(){
- if(document.hidden||el('drawer').open||el('dates').selectedIndex>0||(new Date().getUTCHours()+8)%24<15)return;
+ if(document.hidden||el('drawer').open||el('dates').selectedIndex>0)return;
  const snap=current;
  try{
   const data=await get('stamp.json?v='+Date.now());
   if(current===snap&&!el('drawer').open&&el('dates').selectedIndex<=0&&(!snap||data.date>snap.date||(data.date===snap.date&&data.updated>snap.updated)))await load();
  }catch{}
 }
-setInterval(checkPublished,60000);
+setInterval(checkPublished,90000);
+window.addEventListener('pageshow',e=>{if(e.persisted)checkPublished()});
 document.addEventListener('visibilitychange',checkPublished);
 
 function showRotation(snap){

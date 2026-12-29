@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/quant.yml'
+      - 'ops/refresh.json'
       - 'scripts/quant*.py'
       - 'data/quant/*.js'
       - 'data/quant/index.html'
@@ -35,6 +36,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: python scripts/quant_test.py
+      - run: python scripts/test_close_window.py
       - run: python scripts/test_quant_research.py
       - run: python scripts/test_quant_v3.py
       - run: python scripts/test_portfolio_study.py
@@ -91,6 +93,7 @@ jobs:
             git pull --rebase origin main
             git push
           fi
+          git pull --ff-only origin main
           mkdir -p dist
           cp index.html dist/
           cp -r data dist/data

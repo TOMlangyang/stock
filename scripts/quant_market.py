@@ -252,7 +252,7 @@ class Market:
         if p.exists():
             try:
                 old=json.loads(gzip.decompress(p.read_bytes()))
-                if not self.refresh and history(old, sym)[-1][0]==day:
+                if not self.refresh and not old.get('staged') and history(old, sym)[-1][0]==day:
                     self.providers[code]=old.get('provider','tencent')
                     return parse_quote(old,sym,day)
             except (OSError,ValueError,KeyError,TypeError,EOFError,IndexError):

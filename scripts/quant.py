@@ -329,11 +329,24 @@ def changed(previous,result):
     return False
 
 
+def close_window(clock, day, scheduled):
+    """Use only the latest completed index session, including jobs delayed past midnight."""
+    wall = clock.strftime('%H:%M')
+    age = (clock.date() - date.fromisoformat(day)).days
+    if age == 0:
+        return wall >= '15:01'
+    if not 0 < age <= 14 or '09:15' <= wall < '15:01':
+        return False
+    if scheduled:
+        return wall < '09:15' and age == 1
+    return wall < '09:15'
+
+
 def scan():
     clock=now()
     scheduled=os.getenv('GITHUB_EVENT_NAME')=='schedule'
     quick=os.getenv('QUANT_BOOTSTRAP')=='yes'
-    if quick and '09:15'<=clock.strftime('%H:%M')<'15:01':
+    if '09:15'<=clock.strftime('%H:%M')<'15:01':
         print('盘中部署，保留上次收盘快照')
         return
     source=Market('.qcache',.65)
@@ -347,9 +360,14 @@ def scan():
     day=trade_day(idx,clock)
     dates=history(idx,'sh000001')
     source.prev_date=dates[-2][0]
-    if scheduled and clock.date().isoformat()!=day:
-        print('指数未更新或休市，跳过',day)
+    if not close_window(clock,day,scheduled):
+        archive=Path('data/latest.json')
+        if archive.exists() and json.loads(archive.read_text()).get('date','')>day:
+            raise RuntimeError('指数落后于收盘池，保留已核验结果，待重试')
+        print('::warning::指数未更新或休市，保留前次结果',day)
         return
+    if day < clock.date().isoformat():
+        print('跨日补采已收盘交易日',day)
     dest=STORE/(day+'.json')
     preview=STORE/'partial.json'
     previous=None
@@ -360,7 +378,7 @@ def scan():
                 previous=candidate
                 break
     # Recheck once after 16:31, even if an intermediate retry was delayed.
-    refresh=bool(previous and clock.strftime('%H:%M')>='16:31'
+    refresh=bool(previous and (day<clock.date().isoformat() or clock.strftime('%H:%M')>='16:31')
                  and not previous.get('rechecked'))
     if (previous and not refresh and not previous['unknown'] and scheduled
             and previous.get('breadth',{}).get('up') is not None
@@ -409,7 +427,7 @@ def scan():
     # Save per-security close and exchange bands regardless of available history.
     marks_path=STORE/'prices'/(day+'.json')
     existing=load_marks(marks_path,day)
-    if not quick or previous is not None:
+    if not quick or previous is not None or day < clock.date().isoformat():
         missing=[k for k,name in names.items() if not risk_name(name,k) and
                  (refresh or k not in existing) and ('sh' if k.startswith('6') else 'sz')+k not in source.closes]
         for i in range(0,len(missing),50):
@@ -482,7 +500,7 @@ if __name__=='__main__':
         publish_marks()
         from quant_forward import freeze,track
         obj=json.loads((OUT/'day.json').read_text())
-        save(STORE.parent/'stamp.json',dict(date=obj['date'],updated=obj['updated']))
+        save(STORE.parent/'stamp.json',dict(date=obj['date'],updated=obj['updated'],partial=bool(obj.get('partial')),pending=len(obj['unknown'])))
         freeze(obj,now(),STORE,os.getenv('GITHUB_RUN_ID','local'))
         if (OUT/'marks.json').exists():
             calendar=json.loads((OUT/'marks.json').read_text()).get('sessions',[])
