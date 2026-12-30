@@ -1,1 +1,1 @@
-{"day": "2026-12-29", "formal": 4, "model": "9a3ba6d438e84676bd623ce745d3de1e22146e4690a8749f658762e6758807a1", "rows": []}
+{"day": "2026-12-30", "formal": 5, "model": "9a3ba6d438e84676bd623ce745d3de1e22146e4690a8749f658762e6758807a1", "rows": [{"n": 5, "label": "研究分前10", "valid": 0, "total": 1, "mean": null, "positive": null, "low": null, "high": null}, {"n": 5, "label": "研究分前3", "valid": 0, "total": 1, "mean": null, "positive": null, "low": null, "high": null}, {"n": 5, "label": "研究分前5", "valid": 0, "total": 1, "mean": null, "positive": null, "low": null, "high": null}]}
